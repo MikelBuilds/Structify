@@ -1,4 +1,4 @@
-"""Small, additive upgrade for the existing demo schema; never drops data."""
+
 from sqlalchemy import text, update
 from app.database.connection import Base, engine
 from app.database.models import Document
