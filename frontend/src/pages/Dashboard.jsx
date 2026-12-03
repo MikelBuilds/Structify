@@ -1,8 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useNavigate }  from 'react-router-dom';
-import { useUpload }    from '../hooks/useUpload';
 import { useDocuments } from '../hooks/useDocuments';
-import UploadCard       from '../components/upload/UploadCard';
+import Icon from '../components/Icon';
 import DocumentList     from '../components/documents/DocumentList';
 import SearchBar        from '../components/SearchBar';
 import FilterChips      from '../components/FilterChips';
@@ -10,7 +9,7 @@ import FilterChips      from '../components/FilterChips';
 // ── Stat Card helper ───────────────────────────────────────────
 const StatCard = ({ icon, value, label }) => (
   <div className="stat-card">
-    <span className="stat-card__icon">{icon}</span>
+    <span className="stat-card__icon"><Icon name={icon}/></span>
     <div className="stat-card__value">{value}</div>
     <div className="stat-card__label">{label}</div>
   </div>
@@ -25,26 +24,11 @@ const Dashboard = () => {
   const [activeFilter, setActiveFilter] = useState('all');
 
   const {
-    uploadState,
-    uploadProgress,
-    result,
-    error,
-    handleUpload,
-    reset,
-  } = useUpload();
-
-  const {
     documents,
     loading,
     error: listError,
     fetchDocuments,
   } = useDocuments();
-
-  // After a successful upload, refresh the list and navigate to detail
-  const handleViewResult = async (id) => {
-    await fetchDocuments();
-    navigate(`/documents/${id}`);
-  };
 
   // Stats
   const total      = documents.length;
@@ -77,34 +61,16 @@ const Dashboard = () => {
 
   return (
     <main className="page-content">
-      {/* Stats Row */}
-      <div className="stats-grid">
-        <StatCard icon="📁" value={total}      label="Total Documents" />
-        <StatCard icon="✓"  value={completed}  label="Completed" />
-        <StatCard icon="⚙"  value={processing} label="Processing" />
-      </div>
-
-      {/* Upload Card */}
-      <div style={{ marginBottom: 32 }}>
-        <button className="btn btn-ghost" style={{ marginBottom: 12 }} onClick={() => navigate('/batches')}>Receipt batches →</button>
-        <UploadCard
-          onUpload={handleUpload}
-          uploadState={uploadState}
-          uploadProgress={uploadProgress}
-          result={result}
-          error={error}
-          onReset={reset}
-          onViewResult={handleViewResult}
-        />
-      </div>
-
-      {/* Recent Documents */}
+      <div className="section-header"><div><h1>Workspace overview</h1><p className="section-subtitle">Track your documents and extraction activity.</p></div></div>
+      <div className="stats-grid">{[['file', total, 'Total documents'],['check', completed, 'Completed'],['clock', processing, 'Processing'],['alert', failed, 'Failed']].map(([icon,n,label])=><StatCard key={icon} icon={icon} value={loading || listError ? '—' : n} label={label}/>)}</div>
+      <section className="intake"><div><h2>Upload documents</h2><p>Extract receipt details from a PDF or upload up to 100 files in a batch.</p><div className="actions"><button className="btn btn-primary" onClick={()=>navigate('/upload')}><Icon name="upload"/>Upload PDF</button><button className="btn btn-ghost" onClick={()=>navigate('/batches')}>Receipt batches →</button></div></div><div className="paper-art" aria-hidden="true"><div><Icon name="file" size={28}/><i/><i/><i/><b>✓</b></div></div></section>
+      {/* Recent documents */}
       <div>
         <div className="section-header">
           <div>
-            <h2 className="section-title">Recent Documents</h2>
+            <h2 className="section-title">Recent documents</h2>
             <p className="section-subtitle">
-              {filteredDocs.length} of {total} document{total !== 1 ? 's' : ''}
+              {!loading && !listError && `${filteredDocs.length} of ${total} documents`}
             </p>
           </div>
           <button
@@ -138,7 +104,7 @@ const Dashboard = () => {
           documents={filteredDocs}
           loading={loading}
           error={listError}
-          onSelect={(id) => navigate(`/documents/${id}`)}
+          filtered={Boolean(searchQuery.trim() || activeFilter !== 'all')}
           onRefresh={fetchDocuments}
         />
       </div>

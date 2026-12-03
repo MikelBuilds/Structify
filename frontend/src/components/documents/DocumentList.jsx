@@ -1,56 +1,10 @@
-import DocumentCard from './DocumentCard';
+import { Link } from 'react-router-dom';
+import StatusBadge from '../StatusBadge';
 import LoadingSpinner from '../LoadingSpinner';
-
-/**
- * DocumentList
- * Renders the list of documents with loading and empty states.
- *
- * Props:
- *  - documents : array
- *  - loading   : boolean
- *  - error     : string | null
- *  - onSelect  : (id: number) => void
- *  - onRefresh : () => void
- */
-const DocumentList = ({ documents, loading, error, onSelect, onRefresh }) => {
-  if (loading) {
-    return <LoadingSpinner message="Loading documents…" dots />;
-  }
-
-  if (error) {
-    return (
-      <div className="empty-state">
-        <div className="empty-state__icon">⚠</div>
-        <p className="text-sm" style={{ color: 'var(--status-failed-fg)' }}>{error}</p>
-        <button className="btn btn-ghost" onClick={onRefresh} style={{ marginTop: 8 }}>
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (!documents.length) {
-    return (
-      <div className="empty-state">
-        <div className="empty-state__icon">📂</div>
-        <p className="text-sm font-semibold text-primary">No documents yet</p>
-        <p className="text-xs text-muted">Upload a PDF to get started</p>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {documents.map((doc, idx) => (
-        <DocumentCard
-          key={doc.id}
-          doc={doc}
-          onClick={() => onSelect(doc.id)}
-          style={{ animationDelay: `${idx * 60}ms` }}
-        />
-      ))}
-    </div>
-  );
-};
-
-export default DocumentList;
+import Icon from '../Icon';
+export default function DocumentList({documents,loading,error,onRefresh,filtered}){
+ if(loading)return <LoadingSpinner message="Loading documents…" dots/>;
+ if(error)return <div className="empty-state" role="alert"><Icon name="alert"/><p>{error}</p><button className="btn btn-ghost" onClick={onRefresh}>Retry</button></div>;
+ if(!documents.length)return <div className="empty-state"><Icon name="file" size={26}/><strong>{filtered?'No matching documents':'No documents yet'}</strong>{filtered?'Try another search or status.':<Link to="/upload">Upload your first PDF</Link>}</div>;
+ return <div className="doc-table"><table><thead><tr><th>Document name</th><th>Uploaded</th><th>Status</th></tr></thead><tbody>{documents.map(d=><tr key={d.id}><td><Link to={'/documents/'+d.id}><Icon name="file"/><span>{d.filename}</span></Link></td><td>{d.created_at?new Date(d.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'—'}</td><td><StatusBadge status={d.status}/></td></tr>)}</tbody></table></div>;
+}

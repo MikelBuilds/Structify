@@ -58,6 +58,8 @@ const JSONEntry = ({ keyName, value, depth = 0, receiptCurrency }) => {
     <div className="json-entry" style={{ marginLeft: depth > 0 ? 12 : 0 }}>
       <div
         className="json-entry__header"
+        role={isComplex ? 'button' : undefined} tabIndex={isComplex ? 0 : undefined} aria-expanded={isComplex ? open : undefined}
+        onKeyDown={e => { if(isComplex && ['Enter',' '].includes(e.key)){e.preventDefault();setOpen(o=>!o);} }}
         onClick={() => isComplex && setOpen((o) => !o)}
         style={{ cursor: isComplex ? 'pointer' : 'default' }}
       >

@@ -1,76 +1,28 @@
+import {useEffect, useRef} from 'react';
 import { NavLink } from 'react-router-dom';
-
-const NAV_ITEMS = [
-  { to: '/',        icon: '⊞', label: 'Dashboard' },
-  { to: '/analytics', icon: '▥', label: 'Spending' },
-  { to: '/chat', icon: '◌', label: 'Ask Structify' },
-  { to: '/history', icon: '◫', label: 'History' },
+import Icon from './Icon';
+const sections = [
+ ['Workspace', [['/', 'dashboard', 'Overview'], ['/upload', 'upload', 'Upload document'], ['/batches', 'batches', 'Receipt batches'], ['/history', 'history', 'Document history']]],
+ ['Insights', [['/analytics', 'spending', 'Spending'], ['/chat', 'chat', 'Ask Structify']]]
 ];
-
-/**
- * Sidebar
- * Fixed left navigation.
- * On mobile: hidden by default, slides in when isOpen = true.
- *
- * Props:
- *  - isOpen  : boolean  (mobile only)
- *  - onClose : () => void
- */
-const Sidebar = ({ isOpen, onClose }) => {
-  return (
-    <aside className={`sidebar ${isOpen ? 'sidebar--open' : ''}`}>
-      {/* Brand */}
-      <div className="sidebar__brand">
-        <div className="sidebar__logo">S</div>
-        <div>
-          <div className="sidebar__brand-name">Structify</div>
-          <span className="sidebar__brand-tag">AI</span>
-        </div>
-        {/* Mobile close button */}
-        <button
-          className="sidebar__close-btn"
-          onClick={onClose}
-          aria-label="Close sidebar"
-        >
-          ✕
-        </button>
-      </div>
-
-      {/* Navigation */}
-      <nav className="sidebar__nav">
-        <span className="sidebar__section-label">Menu</span>
-
-        {NAV_ITEMS.map(({ to, icon, label }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === '/'}
-            className={({ isActive }) =>
-              `sidebar__item${isActive ? ' active' : ''}`
-            }
-            onClick={onClose}   // close sidebar on nav on mobile
-          >
-            <span className="sidebar__icon">{icon}</span>
-            {label}
-          </NavLink>
-        ))}
-
-        <span className="sidebar__section-label" style={{ marginTop: 8 }}>
-          System
-        </span>
-
-        <div className="sidebar__item" style={{ cursor: 'default', opacity: 0.5 }}>
-          <span className="sidebar__icon">⚙</span>
-          Settings
-        </div>
-      </nav>
-
-      {/* Footer */}
-      <div className="sidebar__footer">
-        <span className="sidebar__version">Structify v1.0 · Powered by AI</span>
-      </div>
-    </aside>
-  );
-};
-
-export default Sidebar;
+export default function Sidebar({isOpen,onClose}) {
+ const drawer = useRef(null);
+ useEffect(()=>{
+   if(!isOpen)return;
+   const trigger=document.activeElement;
+   const buttons=drawer.current.querySelectorAll('button,a');
+   buttons[0].focus();
+   const trap=e=>{
+     if(e.key!=='Tab')return;
+     const end=e.shiftKey?buttons[0]:buttons[buttons.length-1];
+     if(document.activeElement===end){e.preventDefault();buttons[e.shiftKey?buttons.length-1:0].focus();}
+   };
+   document.addEventListener('keydown',trap);
+   return ()=>{document.removeEventListener('keydown',trap);trigger?.focus();};
+ },[isOpen]);
+ return <aside ref={drawer} role={isOpen?'dialog':undefined} aria-label="Workspace navigation" aria-modal={isOpen||undefined} id="navigation" className={'sidebar '+(isOpen?'open':'')}>
+ <div className="brand"><span className="brand-mark"><Icon name="batches" size={24}/></span><strong>Structify</strong><button className="mobile-close" onClick={onClose} aria-label="Close navigation">×</button></div>
+ <nav aria-label="Main navigation">{sections.map(([group,items])=><section key={group}><small>{group}</small>{items.map(([url,icon,label])=>
+ <NavLink end={url==='/'} key={url} to={url} title={label} aria-label={label} onClick={onClose}><Icon name={icon}/><span>{label}</span></NavLink>)}</section>)}</nav>
+ </aside>;
+}

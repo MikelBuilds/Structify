@@ -11,6 +11,8 @@ const FILTERS = [
   { key: 'all',        label: 'All' },
   { key: 'completed',  label: 'Completed' },
   { key: 'processing', label: 'Processing' },
+  { key: 'queued', label: 'Queued' },
+  { key: 'waiting_for_quota', label: 'Waiting for quota' },
   { key: 'failed',     label: 'Failed' },
 ];
 

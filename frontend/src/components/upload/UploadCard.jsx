@@ -1,4 +1,5 @@
 import { useRef, useState, useCallback } from 'react';
+import Icon from '../Icon';
 import LoadingSpinner from '../LoadingSpinner';
 
 // ── Stage tracker ──────────────────────────────────────────────
@@ -99,9 +100,9 @@ const UploadCard = ({
     <div className="upload-card">
       <div className="section-header" style={{ marginBottom: 20 }}>
         <div>
-          <h2 className="section-title">Upload Document</h2>
+          <h2 className="section-title">Single PDF</h2>
           <p className="section-subtitle">
-            Extract structured data from any PDF using AI
+            Select a file to start extraction.
           </p>
         </div>
         {isActive && uploadState !== 'completed' && (
@@ -122,7 +123,7 @@ const UploadCard = ({
           role="button"
           tabIndex={0}
           aria-label="Upload PDF"
-          onKeyDown={(e) => e.key === 'Enter' && inputRef.current?.click()}
+          onKeyDown={(e) => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); inputRef.current?.click(); } }}
         >
           <input
             ref={inputRef}
@@ -131,20 +132,20 @@ const UploadCard = ({
             onChange={handleFileChange}
             id="file-input"
           />
-          <div className="upload-zone__icon">📄</div>
+          <div className="upload-zone__icon"><Icon name="upload" size={24}/></div>
           <div>
             <p className="upload-zone__title">
               Drop your PDF here, or{' '}
               <span className="upload-zone__browse">browse</span>
             </p>
             <p className="upload-zone__subtitle" style={{ marginTop: 4 }}>
-              Drag & drop to upload instantly
+              Your upload begins when you select a file.
             </p>
           </div>
           <div className="upload-zone__meta">
-            <span>📎 PDF only</span>
+            <span>PDF only</span>
             <span>•</span>
-            <span>Max 50 MB</span>
+            <span>Up to 20 MiB</span>
           </div>
         </div>
       )}

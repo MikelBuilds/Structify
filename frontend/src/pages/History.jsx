@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useNavigate }  from 'react-router-dom';
+
 import { useDocuments } from '../hooks/useDocuments';
 import DocumentList     from '../components/documents/DocumentList';
 import SearchBar        from '../components/SearchBar';
@@ -11,7 +11,7 @@ import FilterChips      from '../components/FilterChips';
  * Full document list with live search + functional filter chips.
  */
 const History = () => {
-  const navigate = useNavigate();
+
 
   const [searchQuery, setSearchQuery]   = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
@@ -51,11 +51,11 @@ const History = () => {
       {/* Header */}
       <div className="section-header" style={{ marginBottom: 24 }}>
         <div>
-          <h1 className="section-title" style={{ fontSize: '1.5rem' }}>Document History</h1>
-          <p className="section-subtitle">
+          <h1 className="section-title" style={{ fontSize: '1.5rem' }}>Document history</h1>
+          {!loading && !error && <p className="section-subtitle">
             {filteredDocs.length} of {total} total · {completed} completed ·{' '}
             {processing} processing · {failed} failed
-          </p>
+          </p>}
         </div>
         <button
           className="btn btn-ghost"
@@ -88,7 +88,7 @@ const History = () => {
         documents={filteredDocs}
         loading={loading}
         error={error}
-        onSelect={(id) => navigate(`/documents/${id}`)}
+        filtered={Boolean(searchQuery.trim() || activeFilter !== 'all')}
         onRefresh={fetchDocuments}
       />
     </main>

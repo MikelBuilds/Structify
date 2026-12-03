@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import Icon from '../components/Icon';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useDocuments } from '../hooks/useDocuments';
 import { retryJob } from '../api/documentApi';
 import StatusBadge    from '../components/StatusBadge';
@@ -103,7 +104,7 @@ const DocumentDetail = () => {
       <div className="detail-hero animate-slide-up">
         <div className="detail-hero__top">
           <div className="detail-hero__title-group">
-            <div className="detail-hero__file-icon">📄</div>
+            <div className="detail-hero__file-icon"><Icon name="file" size={25}/></div>
             <div>
               <h1 className="detail-hero__filename">{doc.filename}</h1>
               <span className="detail-hero__id">Document ID: #{doc.id}</span>
@@ -143,8 +144,9 @@ const DocumentDetail = () => {
       {doc.status === 'completed' && (
         <div className="animate-slide-up" style={{ animationDelay: '80ms' }}>
           <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
-            Your extracted results are saved.
+            <Link to={`/documents/${doc.id}/pages/1`}>View extracted source page →</Link>
           </p>
+          {doc.structured_data?.validation_status && <div className="validation"><StatusBadge status={doc.structured_data.validation_status}/>{doc.structured_data.review_fields?.length > 0 && <span>Check {doc.structured_data.review_fields.join(', ').replaceAll('_',' ')}</span>}</div>}
           {/* RIGHT — Extracted Data */}
           <div className="detail-split__data">
             <div className="section-header" style={{ marginBottom: 12 }}>

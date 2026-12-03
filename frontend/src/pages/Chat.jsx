@@ -56,6 +56,7 @@ export default function Chat() {
   }
   return <main className="page-content chat"><h1>Ask Structify</h1>
     {!turns.length && <p>Ask about your spending or find a passage in an uploaded document.</p>}
+    {!turns.length && <div className="suggestions">{["How much did I spend last month?", "Which merchants did I spend the most with?", "What is the return policy?"].map(q=><button key={q} disabled={!!pending} onClick={()=>{setQuestion(q); document.getElementById("question")?.focus();}}>{q} ↗</button>)}</div>}
     <section aria-live="polite">{turns.map((t, i) => <article key={i}><h2>{t.question}</h2><Answer reply={t.reply} /></article>)}
       {pending && <p role="status">Looking up your answer…</p>}</section>
     <form onSubmit={submit}><label htmlFor="question">Your question</label>

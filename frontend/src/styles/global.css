@@ -155,8 +155,8 @@ img, svg {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+
+
   padding: var(--space-6);
   transition: border-color var(--transition-normal), box-shadow var(--transition-normal);
 }

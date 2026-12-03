@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import Icon from '../components/Icon';
+import StatusBadge from '../components/StatusBadge';
 import { uploadSelection } from '../utils/uploadSelection';
 import api, { retryJob } from '../api/documentApi';
 
@@ -8,7 +10,7 @@ const statusLabel = (status) => status.replaceAll('_', ' ');
 export default function Batches() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [recent, setRecent] = useState([]);
+  const [recent, setRecent] = useState(null);
   const [batch, setBatch] = useState(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -84,28 +86,27 @@ export default function Batches() {
       </div>
       {message && <p role="alert">{message}</p>}
       {!id && <>
-        <div className="card" style={{ padding: 20 }}>
-          <label>Upload up to 100 PDFs (20 MiB each)
-            <input type="file" accept=".pdf,application/pdf" multiple disabled={busy} style={{ display: 'block', marginTop: 12 }}
-              onChange={event => { start(Array.from(event.target.files)); event.target.value = ''; }} />
-          </label>
-        </div>
-        <h2 className="section-title" style={{ marginTop: 24 }}>Recent batches</h2>
-        {recent.map(row => <p key={row.id}><Link to={`/batches/${row.id}`}>Batch #{row.id} · {row.total} files</Link></p>)}
+        <div className="batch-picker card"><span className="upload-zone__icon"><Icon name="batches" size={24}/></span><div><h2>Select receipt PDFs</h2><p>Up to 100 files per batch · 20 MiB per PDF</p>
+          <input aria-label="Select receipt PDFs" type="file" accept=".pdf,application/pdf" multiple disabled={busy}
+            onChange={event => { start(Array.from(event.target.files)); event.target.value = ''; }} /></div></div>
+        <h2 className="section-title batch-heading">Recent batches</h2>
+        {!recent && !message && <p role="status">Loading batches…</p>}{recent?.length === 0 && <p className="empty-state">No batches yet.</p>}
+        {!!recent?.length && <ul className="batch-links">{recent.map(row => <li key={row.id}><Link to={`/batches/${row.id}`}><Icon name="batches"/><strong>Batch #{row.id}</strong><span>{row.total} {row.total === 1 ? 'file' : 'files'} →</span></Link></li>)}</ul>}
       </>}
       {id && !current && !message && <p role="status">Loading batch…</p>}
       {current && <>
         <p role="status">{current.files.length} selected · {Object.entries(current.counts).map(([state, n]) => `${n} ${statusLabel(state)}`).join(' · ')}</p>
         {busy && <p>Keep this tab open until the files finish uploading.</p>}
-        <ol className="card" style={{ padding: '12px 32px' }}>
+        <progress aria-label="Completed files" max={current.files.length || 1} value={current.counts.completed || 0}/>
+        <ol className="card batch-list" style={{ padding: '12px 32px' }}>
           {current.files.map(row => {
             const key = `${id}/${row.position}`;
             const transfer = transfers[key];
             const local = files.current.get(key);
             return <li key={key} style={{ padding: '10px 0' }}>
               {row.document_id ? <Link to={`/documents/${row.document_id}`}>{row.filename}</Link> : row.filename}
-              {' · '}{transfer?.sending ? 'uploading' : statusLabel(row.status)}
-              {row.validation_status && ` · ${statusLabel(row.validation_status)}`}
+              <StatusBadge status={transfer?.sending ? 'uploading' : row.status}/>
+              {row.validation_status && <StatusBadge status={row.validation_status}/>}
               {(row.upload_error || row.error_message || (!row.document_id && transfer?.error)) &&
                 <p>{row.upload_error || row.error_message || transfer.error}</p>}
               {row.status === 'failed' && <button disabled={busy} className="btn btn-ghost"

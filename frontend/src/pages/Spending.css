@@ -4,7 +4,7 @@
 .sp-filters, .sp-counts, .sp-breakdowns { display: grid; gap: 16px; }
 .sp-filters { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); align-items: end; padding: 18px; }
 .sp-filters label { display: grid; gap: 6px; color: var(--text-secondary); font-size: .85rem; }
-.sp-filters select, .sp-filters input { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary); color-scheme: dark; }
+.sp-filters select, .sp-filters input { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary); color-scheme: inherit; }
 .sp-counts { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
 .sp-count, .sp-currency, .sp-details, .sp-message { padding: 20px; }
 .sp-count { display: grid; text-align: left; gap: 6px; color: var(--text-secondary); cursor: pointer; }
