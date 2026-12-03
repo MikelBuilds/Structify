@@ -4,11 +4,11 @@
   <br>
   <img src="https://img.shields.io/badge/Structify-AI%20Document%20Extraction-6366f1?style=for-the-badge&logo=files&logoColor=white" alt="Structify" />
   <br><br>
-  Structify — AI Document Extraction
+  Structify 2.0 — AI Document Extraction
 </h1>
 
 <p align="center">
-  Upload a digital or scanned PDF. Get clean, structured JSON — powered by Gemini AI.
+  Extract structured data from PDFs, explore receipt spending, and ask questions with page citations.
 </p>
 
 <p align="center">
@@ -25,82 +25,36 @@
 
 ## 📖 Overview
 
-**Structify** turns digital and scanned PDFs into structured JSON. It extracts native text with **pdfplumber**, falls back to **Tesseract OCR** for scanned documents, and uses **Google Gemini** to structure the extracted text.
+**Structify 2.0** turns digital, scanned and mixed PDFs into structured JSON. It reads native text with **pdfplumber** and uses **Tesseract OCR** on scanned pages and relevant image regions. **Google Gemini** structures the extracted text.
 
-The React dashboard supports uploads, processing status, document history, and a JSON viewer with copy and download actions. Extracted text, JSON, and document metadata are saved in **Neon PostgreSQL**.
-
-**Original PDFs** are retained privately in PostgreSQL. The API exposes job status and extracted results. A temporary working copy is used during OCR.
+The React workspace supports single and batch uploads, receipt analytics and document questions. PostgreSQL retains original PDFs privately alongside job records, page text and extraction results. The UI exposes extracted source pages and downloadable JSON.
 
 ---
 
 ## 🎬 Demo
 
-Try the [live Vercel app](https://structify-teal.vercel.app/). The recordings below show an earlier version and may include the retired PDF preview.
-
-<img src="frontend/src/assets/DEMO_STRUCTIFY.gif" alt="Structify AI Document Extraction Demo" width="100%" />
-
-> **▶ [Watch the full demo video on Google Drive](https://drive.google.com/file/d/1WOl_qTwRvNO56OQ-oB2RlwviAZGAi7_S/view?usp=sharing)**
-
+Try the [live Vercel app](https://structify-teal.vercel.app/). The [archived demo video](https://drive.google.com/file/d/1WOl_qTwRvNO56OQ-oB2RlwviAZGAi7_S/view?usp=sharing) shows the earlier interface.
 
 ---
 
 ##  Features
 
 ### Backend
--  **PDF Upload** — validates file type (`.pdf` only) and enforces a 20 MB size limit
--  **Non-blocking Processing** — returns a task ID after accepting the upload; extraction runs as a FastAPI background task
--  **Dual Extraction Pipeline** — pdfplumber for digital PDFs → Tesseract OCR fallback for scanned documents
--  **Gemini AI Structuring** — uses the supported `google-genai` SDK and parses the response as JSON; the prompt requests nulls for missing values and normalized dates
--  **Status Tracking** — jobs are queued, processing, waiting for quota, completed, or failed
--  **Private PDFs** — the original and the queue entry are committed together.
--  **Bounded OCR Rendering** — scans are rendered one page at a time with bounded image dimensions
--  **Failure Recovery** — workers reclaim interrupted jobs after lease expiry.
--  **Database Health Check** — `/health` checks database connectivity without calling Gemini
+
+- **PDF processing** — upload one PDF or select up to 100 per batch, up to 20 MiB each. Identical bytes reuse the existing document and job. Individual failed files can be retried.
+- **Persistent jobs** — PostgreSQL tracks queued, processing, waiting for quota, completed and failed jobs. Workers reclaim interrupted extraction jobs after their lease expires.
+- **Receipt validation** — purchase receipts receive a separate `eligible` or `needs_review` status. Other document types retain generic JSON extraction.
+- **Spending analytics** — SQL aggregates eligible amounts by currency, month and merchant. Receipt counts also include records needing review.
+- **Semantic retrieval** — a separate worker indexes page-aware chunks with Ollama embeddings and pgvector. Completed documents can be re-indexed from saved pages, retained PDFs or reliable legacy page markers.
+- **Ask Structify** — Gemini routes a question to SQL analytics or document search. Financial answers link to matching receipts. Document answers quote retrieved text and cite its filename and page.
 
 ### Frontend
--  **Drag-and-Drop Upload Zone** — with real-time HTTP upload progress bar
--  **Live Polling** — waits 2 seconds after each response, avoids overlapping requests, and cancels on reset or navigation
--  **Connection Handling** — 120-second request timeout and clearer connection/cold-start errors; browser timer binding fixes prevent the upload “Illegal invocation” error
--  **3-Stage Pipeline Tracker** — visual Uploading → Processing → Complete stepper
--  **Dashboard** — stat cards, recent documents (last 8), search, and filter chips
--  **History Page** — full document list with live search by filename / status / ID
--  **Document Detail View** — saved metadata and a full-width JSON tree
--  **Recursive JSON Tree Viewer** — collapsible, type-colored, with smart formatting:
-  - Numeric amounts → `₹25,000` (Indian locale)
-  - ISO dates → `12 Jun 2025`
-  - Null values → `Not Available`
--  **Copy JSON** to clipboard & **⬇ Download JSON** as a file
--  **Responsive** — mobile sidebar overlay, responsive result layouts
 
----
-
-##  Screenshots
-
-### Dashboard
-> Upload zone, live stats, and recent documents — all in one dark-mode dashboard.
-
-![Dashboard](frontend/src/assets/Screenshot%202026-07-06%20143040.png)
-
----
-
-### Document Detail — Historical Screenshot
-> This older screenshot shows the previous preview layout. The current app displays JSON only and keeps originals private.
-
-![Document Detail](frontend/src/assets/Screenshot%202026-07-06%20145514.png)
-
----
-
-### API — POST /upload (Swagger UI)
-> Upload a PDF and receive a `task_id` immediately. Processing happens asynchronously in the background.
-
-![POST /upload](frontend/src/assets/Screenshot%202026-07-06%20142857.png)
-
----
-
-### API — GET /results/{document_id} (Swagger UI)
-> Poll by `task_id` to retrieve the fully structured JSON once Gemini has processed the document.
-
-![GET /results](frontend/src/assets/Screenshot%202026-07-06%20142909.png)
+- **Workspace** — light mode by default, optional dark mode, collapsible navigation and a mobile drawer.
+- **Upload and batches** — drag-and-drop single uploads, upload progress, per-file batch statuses and retry actions.
+- **Overview and history** — document counts, recent activity and a searchable, filterable history table.
+- **Document details** — validation issues, extracted source text and a collapsible JSON viewer with copy and download actions.
+- **Spending and chat** — date, currency and merchant filters, spending drill-downs, suggested questions and clickable citations.
 
 ---
 
@@ -108,34 +62,29 @@ Try the [live Vercel app](https://structify-teal.vercel.app/). The recordings be
 
 ```mermaid
 flowchart LR
-    UI[React / Vercel] --> API[FastAPI / Render]
-    API --> QUEUE[PostgreSQL job and original PDF]
-    QUEUE --> TEXT[pdfplumber or Tesseract OCR]
-    TEXT --> AI[Gemini]
-    AI --> DB[(Neon PostgreSQL)]
-    API <--> DB
+UI[React workspace] --> API[FastAPI]
+    API -->|Single or batch upload| Q[(PostgreSQL jobs and PDFs)]
+    Q --> W[Extraction worker]
+    W --> T[Native text and page OCR] --> G[Gemini structuring]
+    G --> V[Receipt validation and generic results] --> DB[(PostgreSQL)]
+    DB --> I[Index jobs] --> E[Ollama embeddings] --> PV[(pgvector chunks)]
+    API --> S[Spending analytics] --> DB
+    API --> C[Ask Structify] --> S
+    C --> R[Cosine search] --> PV
 ```
 
-One background worker per API process claims due jobs in PostgreSQL. The default deployment runs one worker to bound OCR memory usage.
+Extraction and indexing run in the embedded worker by default. Indexing failures can be retried independently of a completed receipt.
 
 ---
 
 ##  Database Schema
 
-Documents, processing jobs and validated purchase receipts use separate tables. Startup applies additive schema updates. New installations do not use `storage_key`; an existing legacy column can remain unused for compatibility.
-
-| Column | Type | Description |
-|---|---|---|
-| `id` | `INTEGER` PK | Auto-increment |
-| `filename` | `VARCHAR` | Original filename |
-| `pdf_type` | `VARCHAR` | `"digital"` or `"scanned"` |
-| `processing_method` | `VARCHAR` | `"pdfplumber"` or `"tesseract"` |
-| `status` | `VARCHAR` | Queued, processing, waiting for quota, completed or failed |
-| `raw_text` | `TEXT` | Full extracted text before AI |
-| `structured_json` | `JSONB` | Final AI-structured output |
-| `error_message` | `TEXT` | Processing failure details |
-| `updated_at` | `TIMESTAMPTZ` | Last update time |
-| `created_at` | `TIMESTAMPTZ` | Auto-set on insert |
+| Tables | Purpose |
+|---|---|
+| `documents`, `processing_jobs` | Document metadata, extracted results, original bytes and durable processing state |
+| `batches`, `batch_documents` | Ordered file selections and their upload or processing status |
+| `purchase_receipts` | One validated receipt per document with a decimal amount and currency |
+| `document_pages`, `index_jobs`, `document_chunks` | Numbered source text, indexing status, chunks and embeddings |
 
 ---
 
@@ -151,6 +100,14 @@ Base URL: `http://localhost:8000`
 | `GET` | `/results/{document_id}` | Poll extraction status and get structured data |
 | `GET` | `/documents` | List all documents (newest first) |
 | `GET` | `/pdf/{document_id}` | Returns 410. Originals remain private |
+| `POST / GET` | `/batches` | Create a batch or list batches |
+| `GET` | `/batches/{id}` | File statuses and progress |
+| `POST` | `/batches/{id}/files/{position}` | Upload or retry a file selection |
+| `GET` | `/analytics/spending`, `/analytics/options`, `/analytics/receipts` | Spending summary, filters and contributing receipts |
+| `POST` | `/retrieval/search` | Find relevant chunks with scores and page references |
+| `POST / GET` | `/retrieval/documents/{id}/index` | Queue indexing or read its status |
+| `POST` | `/chat` | Ask a spending or document question |
+| `GET` | `/documents/{id}/pages/{page_number}` | Read an extracted source page |
 
 Interactive API docs available at `http://localhost:8000/docs` (Swagger UI).
 
@@ -170,7 +127,7 @@ Interactive API docs available at `http://localhost:8000/docs` (Swagger UI).
 | **Routing** | React Router DOM v7 |
 | **HTTP Client** | Axios |
 | **Styling** | Vanilla CSS with CSS custom properties |
-| **Fonts** | Inter (UI) · JetBrains Mono (code) |
+| **Semantic search** | Ollama (`nomic-embed-text`, 768 dimensions by default) + pgvector cosine similarity |
 
 ---
 
@@ -232,12 +189,12 @@ cd backend
 python -m venv venv
 
 # Windows
-venv\Scripts\activate
+# PowerShell: .\venv\Scripts\Activate.ps1
+# Command Prompt: venv\Scripts\activate.bat
 
-# macOS / Linux
-source venv/bin/activate
+# macOS / Linux: source venv/bin/activate
 
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 Copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`,
@@ -246,13 +203,17 @@ Copy `backend/.env.example` to `backend/.env` and fill in `DATABASE_URL`,
 Windows OCR only, set `TESSERACT_PATH` and `POPPLER_PATH` if not on PATH; leave
 both unset in Docker. Never put backend credentials in frontend variables.
 
-Start the backend:
+For document search and cited chat answers, install pgvector on the PostgreSQL server. Startup enables the `vector` extension in the public schema if permitted. Install Ollama, run `ollama pull nomic-embed-text`, and keep Ollama running. The default embedding URL is `http://127.0.0.1:11434`. Set `EMBEDDING_BASE_URL` to a service reachable by both API and worker when deploying.
+
+Start the backend (includes the worker by default):
 
 ```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn main:app --reload --port 8000
 ```
 
 The API will be live at `http://localhost:8000`
+For a separate worker, set `STRUCTIFY_EMBEDDED_WORKER=false` on the API and run `python -m app.jobs` from `backend` in a second terminal with the same environment.
+
 Interactive docs at `http://localhost:8000/docs`
 
 ---
@@ -276,23 +237,26 @@ The app will be live at `http://localhost:5173`. For local development, leave `V
 ```
 structify/
 ├── backend/
-│   ├── main.py                   # FastAPI app + all route definitions
+│   ├── main.py                   # FastAPI entry point + router registration
 │   ├── requirements.txt
 │   ├── Dockerfile                # Python + Tesseract + Poppler, one worker
 │   ├── .env.example              # Backend configuration template
 │   ├── tests/test_deployment.py  # Backend regression checks
 │   └── app/
+│       ├── jobs.py               # Extraction and indexing workers
 │       ├── config.py             # Settings class
 │       ├── database/
 │       │   ├── connection.py     # SQLAlchemy engine + session
-│       │   ├── models.py         # Document ORM model
+│       │   ├── models.py         # Documents, jobs, receipts and pages
 │       │   └── schema.py         # Additive schema updates
 │       ├── crud/
 │       │   └── document_crud.py  # DB operations
 │       └── services/
-│           ├── extraction_service.py  # Smart dispatch: pdfplumber → OCR
+│           ├── extraction_service.py  # Page-aware extraction and OCR
 │           ├── pdf_service.py         # pdfplumber digital extraction
 │           ├── ocr_service.py         # Tesseract OCR for scanned PDFs
+│           ├── retrieval.py           # Chunking, indexing and search
+│           ├── analytics.py           # SQL spending queries
 │           └── gemini_service.py      # Gemini prompt + JSON parsing
 │
 └── frontend/
@@ -309,7 +273,9 @@ structify/
         │   ├── useUpload.js      # Upload + polling state machine
         │   └── useDocuments.js   # Fetch list + fetch single doc
         ├── pages/
-        │   ├── Dashboard.jsx     # Upload + stats + recent docs
+        │   ├── Dashboard.jsx     # Stats + recent documents
+        │   ├── Upload.jsx / Batches.jsx   # Single and bulk uploads
+        │   ├── Spending.jsx / Chat.jsx    # Analytics and Ask Structify
         │   ├── DocumentDetail.jsx # Metadata + saved JSON view
         │   └── History.jsx       # Full history with search & filter
         ├── components/
@@ -327,17 +293,10 @@ structify/
 ##  How the AI Pipeline Works
 
 1. **Upload** — the API saves the original and queues the job in one transaction. Identical bytes reuse the same job.
-2. **Text Extraction** — `extraction_service.py` first attempts `pdfplumber` (fast, lossless for digital PDFs). If no text layer is found, it falls back to `Tesseract OCR` via `pdf2image`
-3. **AI Structuring** — The extracted raw text is sent to **Gemini 2.5 Flash** with a strict prompt:
-   - Never hallucinate — missing fields return `null`
-   - Correct unambiguous OCR errors (`O→0`, `l→1`, `S→5`)
-   - Dates must be `YYYY-MM-DD`; amounts must be numbers
-   - Return only valid JSON
-4. **Storage** — Gemini's JSON response is parsed and stored in a `JSONB` column alongside the raw text, PDF type, and processing method
-5. **Cleanup** — the worker removes temporary working files after extraction.
-6. **Retrieval** — Frontend polls `GET /results/{id}`, waiting 2 seconds after each response, until the job completes or fails.
-
-AI extraction can make mistakes; review results before using them in downstream workflows.
+2. **Text extraction** — combine native text and OCR in reading order and retain one-based page numbers.
+3. **Structuring and validation** — Gemini returns structured data. The worker validates purchase receipts, commits the result and job completion together, and removes temporary working files.
+4. **Indexing** — split longer pages at paragraph, line or word boundaries (default 1,200 characters with up to 150 characters of overlap). Short pages stay together. Unchanged chunks reuse their embeddings.
+5. **Answers** — SQL calculates exact spending totals per currency. Document search ranks chunks by cosine similarity and Ask Structify verifies that each displayed quotation occurs in its cited chunk.
 
 ---
 
@@ -352,12 +311,20 @@ python -B -m unittest discover -s tests -v
 From `frontend`:
 
 ```bash
-node --test tests/deployment.test.js
+node --test tests/*.test.js
 npm run lint
 npm run build
 ```
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment and upload smoke checks. Authentication and per-user isolation are not implemented yet; use non-sensitive demo documents on a shared deployment.
+**Recorded checks:** 28 backend tests passed in the offline chat run, with 11 opt-in tests skipped. Two selected PostgreSQL integration checks passed separately, covering the 99-receipt analytics fixture (94 eligible, 5 needing review) and page citations with live Ollama and mocked Gemini. After the UI redesign, all 10 frontend tests, lint and the production build passed. Edge layout checks covered nine routes at desktop, tablet and mobile widths using synthetic API responses.
+
+To reproduce integration checks, set `STRUCTIFY_QUEUE_TEST_POSTGRES=1` and point `STRUCTIFY_TEST_DATABASE_URL` at a test database that permits schema creation. Run the backend suite above. Set `STRUCTIFY_LIVE_OLLAMA=1` to include the live retrieval evaluation.
+
+### Known limitations
+
+- The shared workspace has no authentication or per-user document isolation. Use non-sensitive demo files.
+- Gemini quotas can delay extraction. OCR and model output can require review. The recorded chat tests mocked Gemini routing and passage selection.
+- Chat handles one spending or document lookup per question. Exact vector search scans matching chunks, and older documents need a retained source or reliable page boundaries for backfill.
 
 ##  Potential Improvements
 
@@ -366,7 +333,6 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment and upload smoke checks. Authe
 - [ ] Alembic database migrations
 - [ ] Authentication & per-user document isolation
 - [ ] WebSocket push instead of polling
-- [ ] Support for multi-page document chunking
 - [ ] Export to CSV / Excel in addition to JSON
 - [ ] Configurable AI prompt / custom schema extraction
 
