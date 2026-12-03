@@ -1,25 +1,5 @@
-Run **Structify** locally in two PowerShell terminals. I confirmed that the backend virtual environment and frontend dependencies are already present.
+for backend
+venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
 
-### Terminal 1 — Start the backend
-
-```powershell
-cd D:\code_ground\project\interview\Structify\backend
-.\venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
-```
-
-Your `backend\.env` needs a working PostgreSQL `DATABASE_URL` and `GEMINI_API_KEY`. If startup fails, check those settings first. Once it starts, open [API health](http://localhost:8000/health) to verify the database connection or [Swagger docs](http://localhost:8000/docs) to try the API.
-
-### Terminal 2 — Start the frontend
-
-```powershell
-cd D:\code_ground\project\interview\Structify\frontend
+for frontend
 npm run dev
-```
-
-Keep both terminals running and open [Structify on localhost:5173](http://localhost:5173). For local development, leave `VITE_API_BASE_URL` unset so Vite sends requests to your local backend.
-
-To test just the PDF extraction fixes **without using Gemini**, run this from the backend directory in a separate terminal:
-
-```powershell
-.\venv\Scripts\python.exe -m unittest discover -s tests -p test_extraction.py -v
-```
