@@ -1,0 +1,10 @@
+.chat { max-width: 56rem; overflow-wrap: anywhere; }
+.chat article, .chat form, .chat h1 { margin-bottom: 1rem; }
+.chat h2 { font-size: 1rem; margin: 1.4rem 0 .5rem; }
+.chat-card, .chat textarea { border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); padding: 1rem; white-space: pre-wrap; }
+.chat form { display: grid; gap: .6rem; margin-top: 1.5rem; }
+.chat textarea { width: 100%; font: inherit; resize: vertical; }
+.chat button { justify-self: end; }
+.chat a { color: var(--text-accent); }
+.chat blockquote, .chat details { margin: .6rem 0; }
+.chat summary { cursor: pointer; }

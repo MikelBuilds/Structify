@@ -13,6 +13,7 @@ const Navbar = ({ onMenuToggle }) => {
   const pageTitles = {
     '/':        { title: 'Dashboard', sub: 'Upload & monitor documents' },
     '/analytics': { title: 'Spending', sub: 'Receipt analytics' },
+    '/chat': { title: 'Ask Structify', sub: 'Receipt and document questions' },
     '/history': { title: 'History',   sub: 'All processed documents' },
   };
 

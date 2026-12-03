@@ -351,6 +351,10 @@ class PostgreSQLJobs(TestCase):
         self.assertEqual(get("options")["currencies"], sorted(totals))
         self.assertEqual(self.client.get("/analytics/spending?start=2026-12-01&end=2026-11-01").status_code, 422)
         self.generate.assert_not_called()
+        self.generate.return_value.text = '{"intent":"totals"}'
+        chat = self.client.post("/chat", json={"question": "What was my total spending?"}).json()
+        self.assertEqual(set(chat["answer"].splitlines()), {f"{code} {amount:.6f}" for code, amount in totals.items()})
+        self.assertTrue(all(row["validation_status"] == "eligible" for row in chat["sources"]))
 
     def test_analytics_precision_and_months(self):
         with self.sessions.begin() as db:
@@ -463,6 +467,14 @@ class PostgreSQLJobs(TestCase):
             self.assertTrue(hits, question)
             print(f"Live retrieval: {name} page {page}, score {hits[0]['score']:.3f}", flush=True)
             self.assertEqual((hits[0]["document_id"], hits[0]["page_number"]), (ids[name], page))
+            quote = hits[0]["text"]
+            self.generate.side_effect = [SimpleNamespace(text='{"intent":"document"}'),
+                                         SimpleNamespace(text=json.dumps({"passages": [{"source": 1, "quote": quote}]}))]
+            reply = self.client.post("/chat", json={"question": question}).json()
+            citation, = reply["sources"]
+            self.assertEqual((citation["document_id"], citation["page_number"]), (ids[name], page))
+            source = self.client.get(f"/documents/{ids[name]}/pages/{page}").json()
+            self.assertIn(citation["text"], source["text"])
         unrelated = self.client.post("/retrieval/search", json={"query": "How do neutron stars form after a supernova?"})
         self.assertEqual(unrelated.json()["results"], [])
 

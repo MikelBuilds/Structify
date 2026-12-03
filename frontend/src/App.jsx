@@ -5,6 +5,7 @@ import Navbar         from './components/Navbar';
 import Batches from './pages/Batches';
 import Dashboard      from './pages/Dashboard';
 import DocumentDetail from './pages/DocumentDetail';
+import Chat, { SourcePage } from './pages/Chat';
 import Spending from './pages/Spending';
 import History        from './pages/History';
 
@@ -38,6 +39,8 @@ const App = () => {
           <Routes>
             <Route path="/"              element={<Dashboard />} />
             <Route path="/batches/:id?" element={<Batches />} />
+            <Route path="/chat" element={<Chat />} />
+            <Route path="/documents/:id/pages/:page" element={<SourcePage />} />
             <Route path="/analytics" element={<Spending />} />
             <Route path="/history"       element={<History />} />
             <Route path="/documents/:id" element={<DocumentDetail />} />
