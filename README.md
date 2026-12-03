@@ -35,6 +35,14 @@ The React workspace supports single and batch uploads, receipt analytics and doc
 
 Try the [live Vercel app](https://structify-teal.vercel.app/). The [archived demo video](https://drive.google.com/file/d/1WOl_qTwRvNO56OQ-oB2RlwviAZGAi7_S/view?usp=sharing) shows the earlier interface.
 
+### Live Demo Limitations
+
+The hosted version of Structify uses Vercel for the frontend and Render for the backend.
+
+Semantic search and document-based AI question answering require a locally running Ollama instance with the `nomic-embed-text` embedding model. These features are currently unavailable in the hosted version.
+
+To use the full application, including RAG-based document retrieval and page-cited answers, run Structify locally by following the [setup instructions](#getting-started).
+
 ---
 
 ##  Features
