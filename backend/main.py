@@ -18,6 +18,7 @@ from app.jobs import enqueue, worker_loop
 from app.analytics import router as analytics_router
 from app.batches import router as batch_router
 from app.uploads import read_pdf
+from app.retrieval import router as retrieval_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -46,6 +47,7 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(batch_router)
+app.include_router(retrieval_router)
 app.include_router(analytics_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.CORS_ORIGINS,
                    allow_credentials=True, allow_methods=["GET", "POST"], allow_headers=["*"])

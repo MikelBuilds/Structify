@@ -73,3 +73,16 @@ class BatchDocument(Base):
     filename = Column(String, nullable=False)
     document_id = Column(Integer, ForeignKey("documents.id"), nullable=True, index=True)
     upload_error = Column(String, nullable=True)
+
+class DocumentPage(Base):
+    __tablename__ = "document_pages"
+    document_id = Column(Integer, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    page_number = Column(Integer, primary_key=True)
+    text = Column(Text, nullable=False)
+
+
+class IndexJob(Base):
+    __tablename__ = "index_jobs"
+    document_id = Column(Integer, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    status = Column(String, nullable=False, index=True)
+    error = Column(Text)

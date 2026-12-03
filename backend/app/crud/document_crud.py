@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Document, Receipt
 from app.services.receipt import PurchaseReceipt
+from app.services.retrieval import queue_index, store_pages
 
 
 def create_document(db: Session, filename: str, status="processing"):
@@ -37,6 +38,9 @@ def update_document(
     structured_data
 ):
 
+    if "pages" in ocr_result:
+        queue_index(db, document.id)
+        store_pages(db, document.id, ocr_result["pages"])
     document.pdf_type = ocr_result["pdf_type"]
     document.processing_method = ocr_result["method"]
     document.raw_text = ocr_result["text"]

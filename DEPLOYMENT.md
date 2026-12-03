@@ -264,3 +264,46 @@ PostgreSQL schema compilation. They emit a Starlette TestClient/httpx deprecatio
 warning. Real Neon permissions, Gemini processing, Linux OCR/container behavior
 and deployed routing still need the smoke test above. No Git push, provider-account
 change or live deployment was performed.
+
+## Semantic retrieval
+
+Extraction commits page numbers and text in PostgreSQL and queues a separate index job.
+The existing worker command starts both extraction and indexing. The database must offer
+pgvector in the public schema. Startup attempts to enable it and create the chunk table.
+If the application role cannot enable extensions, an administrator can run
+`CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public` and restart the backend.
+
+For local embeddings, run `ollama pull nomic-embed-text` once and keep Ollama running.
+Both the API and worker need access to the same embedding service. In Docker,
+configure a reachable service address. Localhost inside the container refers to the container.
+
+| Environment variable | Default |
+|---|---|
+| EMBEDDING_PROVIDER | ollama |
+| EMBEDDING_BASE_URL | http://127.0.0.1:11434 |
+| EMBEDDING_MODEL | nomic-embed-text |
+| EMBEDDING_DIMENSIONS | 768 |
+| RAG_CHUNK_SIZE / RAG_CHUNK_OVERLAP | 1200 / 150 characters |
+
+The alternative provider `openai_compatible` sends requests to `EMBEDDING_BASE_URL/embeddings`
+with optional `EMBEDDING_API_KEY`. Use a base URL including the provider's API prefix.
+After changing provider, model, dimensions or chunk settings, requeue documents.
+Use a new model identifier when changing model weights.
+
+- POST `/retrieval/documents/{id}/index` queues a completed document for backfill,
+  retry or re-indexing. Stored page text takes priority over the retained PDF.
+  Legacy scanned text with reliable page markers also supports backfill.
+- GET `/retrieval/documents/{id}/index` returns indexing status and any failure.
+- POST `/retrieval/search` accepts JSON such as
+  `{"query":"How long is zipper repair covered?","document_ids":[1,2],"top_k":5,"min_score":0.65}`.
+  Omit document IDs to search the corpus. Hits contain the filename, document ID,
+  one-based page, zero-based page-local chunk number, text and cosine score.
+
+The indexer holds a PostgreSQL job row lock while embedding one document. A crashed
+worker releases its lock and a later worker retries the queued document. Provider
+errors mark the indexing job failed. Requeue it after restoring the service.
+Page and chunk rows cascade when their source document is deleted.
+
+Run infrastructure tests with `STRUCTIFY_QUEUE_TEST_POSTGRES=1` and
+`python -m unittest discover -s tests -p test_postgres_jobs.py -k test_retrieval`.
+Set `STRUCTIFY_LIVE_OLLAMA=1` to also run the small live relevance evaluation.

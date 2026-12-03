@@ -14,6 +14,7 @@ from app.database.connection import SessionLocal
 from app.database.models import Document, ProcessingJob
 from app.services.extraction_service import extract_text
 from app.services.gemini_service import extract_invoice_data
+from app.services.retrieval import run_index_job
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 90
@@ -134,14 +135,26 @@ def run_one(sessions=SessionLocal, lease_seconds=LEASE_SECONDS):
         heartbeat.join()
 
 
-def worker_loop(stop):
+def poll_jobs(stop, process, name):
     while not stop.is_set():
         try:
-            if run_one():
+            if process():
                 continue
         except Exception as exc:
-            logger.error("Queue operation failed (%s)", type(exc).__name__)
+            logger.error("%s queue operation failed (%s)", name, type(exc).__name__)
         stop.wait(3)
+
+
+def worker_loop(stop):
+    indexer = Thread(target=poll_jobs, args=(stop, lambda: run_index_job(SessionLocal), "Index"),
+                     name="index-worker", daemon=True)
+    indexer.start()
+    try:
+        poll_jobs(stop, run_one, "Extraction")
+    finally:
+        stop.set()
+        indexer.join(timeout=5)
+
 
 if __name__ == "__main__":
     from app.config import settings

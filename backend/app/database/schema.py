@@ -1,5 +1,9 @@
 
+import logging
+
 from sqlalchemy import text, update
+from sqlalchemy.exc import SQLAlchemyError
+from app.services.retrieval import prepare_vectors
 from app.database.connection import Base, engine
 from app.database.models import Document, ProcessingJob
 
@@ -8,6 +12,11 @@ def initialize_database():
     with engine.begin() as connection:
         connection.execute(text("SELECT pg_advisory_xact_lock(437210921)"))
         Base.metadata.create_all(bind=connection)
+        try:
+            with connection.begin_nested():
+                prepare_vectors(connection)
+        except SQLAlchemyError as exc:
+            logging.getLogger(__name__).warning("pgvector setup unavailable (%s). Retrieval requires pgvector in public.", type(exc).__name__)
         # create_all does not add columns to an existing table.
         connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS error_message TEXT"))
         connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ"))

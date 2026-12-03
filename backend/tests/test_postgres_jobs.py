@@ -28,6 +28,9 @@ from app.database.connection import Base, database_url
 from app.database.models import Batch, BatchDocument, Document, ProcessingJob, Receipt
 from app.database.schema import mark_interrupted
 from app.services import gemini_service
+from app.services import retrieval
+from app.database.models import DocumentPage, IndexJob
+from sqlalchemy import delete, text
 
 FIXTURES = Path(__file__).resolve().parents[1] / "test_files"
 
@@ -364,3 +367,121 @@ class PostgreSQLJobs(TestCase):
                          [("2026-11", "9007199254740993.000001"), ("2026-12", "0.000002")])
         response = self.client.get("/analytics/receipts?status=eligible&currency=USD&month=2026-12")
         self.assertEqual([r["amount"] for r in response.json()["rows"]], ["0.000002"])
+
+    def prepare_retrieval(self):
+        with self.engine.begin() as con:
+            retrieval.prepare_vectors(con)
+
+    def test_retrieval_storage_retry_backfill_and_deletion(self):
+        self.prepare_retrieval()
+        doc_id = self.upload("receipt_001_digital.pdf")["task_id"]
+        self.generate.return_value.text = '{"document_type":"purchase_receipt","merchant":"Paper Street","receipt_date":"2026-11-01","currency":"INR","total_amount":"137.13"}'
+        jobs.run_one(self.sessions)
+        route = f"/retrieval/documents/{doc_id}/index"
+        def state():
+            return self.client.get(route).json()["status"]
+        self.assertEqual(state(), "queued")
+        with patch.object(retrieval.Embeddings, "embed", side_effect=TimeoutError):
+            retrieval.run_index_job(self.sessions)
+        self.assertEqual(state(), "failed")
+        with self.sessions() as db:
+            self.assertEqual(db.get(Document, doc_id).status, "completed")
+            self.assertEqual(db.get(Receipt, doc_id).validation_status, "eligible")
+            self.assertIn("Paper Street", db.get(DocumentPage, (doc_id, 1)).text)
+        # Recreate a legacy document that has an original PDF but no page rows.
+        with self.sessions.begin() as db:
+            db.execute(delete(DocumentPage).where(DocumentPage.document_id == doc_id))
+        self.client.post(route)
+        def embed(inputs, query=False):
+            return [[1.0, 0.0] if "astronomy" not in item else [0.0, 1.0] for item in inputs]
+        with patch.dict(os.environ, EMBEDDING_DIMENSIONS="2"), patch.object(retrieval.Embeddings, "embed", side_effect=embed) as mocked:
+            retrieval.run_index_job(self.sessions)
+            self.assertEqual(state(), "completed")
+            self.assertEqual(mocked.call_count, 1)
+            self.client.post(route)
+            retrieval.run_index_job(self.sessions)
+            self.assertEqual(mocked.call_count, 1)
+            def search(query, ids):
+                response = self.client.post("/retrieval/search", json={"query": query, "document_ids": ids, "top_k": 1})
+                self.assertEqual(response.status_code, 200)
+                return response.json()["results"]
+            hit, = search("paper", [doc_id])
+            self.assertEqual((hit["document_id"], hit["page_number"], hit["score"]), (doc_id, 1, 1))
+            self.assertEqual(search("astronomy", [doc_id]), [])
+            self.assertEqual(search("paper", []), [])
+            # Simulate a partially migrated corpus with vectors from an older model.
+            with self.sessions.begin() as db:
+                db.execute(text("""INSERT INTO document_chunks
+                    (document_id,page_number,ordinal,content,space,embedding)
+                    VALUES (:id,1,1,'Old model chunk','previous-model','[1,0,0]')"""), {"id": doc_id})
+            self.assertEqual(search("paper", None), [hit])
+            with self.sessions.begin() as db:
+                db.get(DocumentPage, (doc_id, 1)).text = "Revised warranty terms."
+            self.client.post(route)
+            retrieval.run_index_job(self.sessions)
+            changed, = search("warranty", [doc_id])
+            self.assertEqual(changed["text"], "Revised warranty terms.")
+            with self.sessions.begin() as db:
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM document_chunks")), 1)
+                db.delete(db.get(Document, doc_id))
+            with self.sessions() as db:
+                self.assertIsNone(db.get(IndexJob, doc_id))
+                self.assertIsNone(db.get(DocumentPage, (doc_id, 1)))
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM document_chunks")), 0)
+            self.assertEqual(search("paper", None), [])
+        self.assertEqual(self.generate.call_count, 1)
+
+    @skipUnless(os.getenv("STRUCTIFY_LIVE_OLLAMA") == "1", "opt-in live Ollama evaluation")
+    def test_retrieval_live_ollama(self):
+        from test_retrieval import policy_pdf
+
+        self.prepare_retrieval()
+        fixtures = {
+            "catalog.pdf": policy_pdf(
+                "Product description: The Alpine commuter backpack has a waterproof nylon shell, padded laptop pocket and reflective straps.",
+                "Limited warranty: Manufacturing defects in the backpack zipper are covered for two years. Present proof of purchase for a free repair."),
+            "returns.pdf": policy_pdf(
+                "Return policy: Unused goods may be returned for a full refund within 30 days. Bring your receipt and the original packaging."),
+        }
+        ids = {}
+        for name, content in fixtures.items():
+            ids[name] = self.client.post("/upload", files={"file": (name, content)}).json()["task_id"]
+        ids["receipt"] = self.upload("receipt_001_digital.pdf")["task_id"]
+        self.generate.return_value.text = '{"kind":"synthetic test document"}'
+        for _ in ids:
+            self.assertTrue(jobs.run_one(self.sessions))
+            self.assertTrue(retrieval.run_index_job(self.sessions))
+        with self.sessions() as db:
+            dimensions = db.execute(text("SELECT DISTINCT public.vector_dims(embedding) FROM document_chunks")).scalars().all()
+            self.assertEqual(dimensions, [768])
+        for question, name, page in [
+            ("How long is a broken zipper covered for repair?", "catalog.pdf", 2),
+            ("Can I get my money back for unused goods?", "returns.pdf", 1),
+            ("What material and pockets does the commuter bag have?", "catalog.pdf", 1),
+        ]:
+            hits = self.client.post("/retrieval/search", json={"query": question, "top_k": 1}).json()["results"]
+            self.assertTrue(hits, question)
+            print(f"Live retrieval: {name} page {page}, score {hits[0]['score']:.3f}", flush=True)
+            self.assertEqual((hits[0]["document_id"], hits[0]["page_number"]), (ids[name], page))
+        unrelated = self.client.post("/retrieval/search", json={"query": "How do neutron stars form after a supernova?"})
+        self.assertEqual(unrelated.json()["results"], [])
+
+    def test_retrieval_legacy_page_markers(self):
+        self.prepare_retrieval()
+        with self.sessions.begin() as db:
+            doc = Document(filename="archived.pdf", status="completed", pdf_type="scanned", processing_method="tesseract",
+                           structured_json={}, raw_text="\n----- PAGE 2 -----\nWarranty policy\n----- PAGE 4 -----\nReturn policy")
+            db.add(doc)
+            db.flush()
+            doc_id = doc.id
+        route = f"/retrieval/documents/{doc_id}/index"
+        self.assertEqual(self.client.post(route).status_code, 202)
+        with patch.dict(os.environ, EMBEDDING_DIMENSIONS="2"), patch.object(
+                retrieval.Embeddings, "embed", return_value=[[1, 0], [0, 1]]):
+            self.assertTrue(retrieval.run_index_job(self.sessions))
+        with self.sessions() as db:
+            self.assertEqual([(p.page_number, p.text) for p in db.scalars(
+                select(DocumentPage).where(DocumentPage.document_id == doc_id).order_by(DocumentPage.page_number))],
+                [(2, "Warranty policy"), (4, "Return policy")])
+        self.assertEqual(self.client.get(route).json()["status"], "completed")
+        self.generate.assert_not_called()
