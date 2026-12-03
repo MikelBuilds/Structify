@@ -176,20 +176,16 @@ class ProcessingTests(unittest.TestCase):
                 if fail:
                     ocr.side_effect = RuntimeError("OCR timeout")
                     with self.assertRaises(RuntimeError):
-                        ocr_service.extract_text_ocr("test.pdf")
+                        list(ocr_service.scanned_pages("test.pdf"))
                 else:
-                    self.assertIn("PAGE 2", ocr_service.extract_text_ocr("test.pdf"))
+                    self.assertEqual(list(ocr_service.scanned_pages("test.pdf")), [(1, "hello"), (2, "hello")])
                 self.assertTrue(all(not folder.exists() for folder in folders))
 
-    def test_digital_vs_scanned_routing(self):
-        with patch.object(extraction_service, "extract_text_pdfplumber", return_value="digital") as digital, patch.object(extraction_service, "extract_text_ocr", return_value="scan") as ocr:
-            self.assertEqual(extraction_service.extract_text("test")["pdf_type"], "digital")
-            ocr.assert_not_called()
-            digital.return_value = ""
-            self.assertEqual(extraction_service.extract_text("test")["method"], "tesseract")
-            ocr.return_value = ""
-            with self.assertRaises(ValueError):
-                extraction_service.extract_text("test")
+    def test_empty_document_is_rejected(self):
+        with patch.object(extraction_service.pdfplumber, "open") as opened:
+            opened.return_value.__enter__.return_value.pages = []
+            with self.assertRaisesRegex(ValueError, "No text"):
+                extraction_service.extract_text("empty.pdf")
 
 
 class ConfigurationTests(unittest.TestCase):

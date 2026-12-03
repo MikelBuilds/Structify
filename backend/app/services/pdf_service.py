@@ -1,27 +1,32 @@
-import pdfplumber
-import logging
+from operator import itemgetter
 
-logger = logging.getLogger(__name__)
+from app.services.ocr_service import image_words, ocr_page
 
 
-def extract_text_pdfplumber(pdf_path: str) -> str:
-    """
-    Extract text from a digital PDF using pdfplumber.
-    Returns empty string if no text is found.
-    """
+def merge_words(words):
+    """Order horizontal text by line centre, then left-to-right within a line."""
+    def center(word):
+        return (word["top"] + word["bottom"]) / 2
 
-    extracted_text = []
+    lines = []
+    for word in sorted(words, key=center):
+        tolerance = max(3, (word["bottom"] - word["top"]) / 2)
+        if not lines or center(word) - center(lines[-1][0]) > tolerance:
+            lines.append([])
+        lines[-1].append(word)
+    return "\n".join(
+        " ".join(word["text"] for word in sorted(line, key=itemgetter("x0")))
+        for line in lines
+    )
 
-    try:
-        with pdfplumber.open(pdf_path) as pdf:
-            for page in pdf.pages:
-                page_text = page.extract_text()
 
-                if page_text:
-                    extracted_text.append(page_text)
-
-        return "\n".join(extracted_text)
-
-    except Exception:
-        logger.exception("PDF extraction failed.")
-        return ""
+def extract_page(pdf_path, page):
+    native = page.extract_text().strip()
+    if not native:
+        return ocr_page(pdf_path, page.page_number), "scanned"
+    if page.images:
+        words = page.extract_words()
+        extra = image_words(pdf_path, page, words)
+        if extra:
+            return merge_words(words + extra), "mixed"
+    return native, "digital"
