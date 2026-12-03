@@ -21,13 +21,15 @@ const getValueClass = (type) => {
 
 // ── Recursive JSON Entry ───────────────────────────────────────
 
-const JSONEntry = ({ keyName, value, depth = 0 }) => {
+const JSONEntry = ({ keyName, value, depth = 0, receiptCurrency }) => {
   const [open, setOpen] = useState(depth < 2);
   const rawType = getType(value);
   const isComplex = rawType === 'object' || rawType === 'array';
 
   // Apply formatting for scalar null values
-  const displayValue = formatValue(value, keyName);
+  const displayValue = depth === 0 && keyName === 'total_amount' && receiptCurrency !== undefined
+    ? [receiptCurrency, value].filter(Boolean).join(' ')
+    : formatValue(value, keyName);
   const isNullValue  = value === null || value === undefined;
 
   const entries = isComplex
@@ -163,7 +165,8 @@ const JSONViewer = ({ data, title = 'Extracted Data', documentId }) => {
       </div>
       <div className="json-viewer__body">
         {entries.map(([key, val]) => (
-          <JSONEntry key={key} keyName={key} value={val} depth={0} />
+          <JSONEntry key={key} keyName={key} value={val} depth={0}
+            receiptCurrency={data.document_type === 'purchase_receipt' ? data.currency : undefined} />
         ))}
       </div>
     </div>

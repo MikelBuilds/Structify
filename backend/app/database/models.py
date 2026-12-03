@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime
+from sqlalchemy import Column, Integer, ForeignKey, Date, Numeric, String, Text, DateTime
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 
@@ -29,3 +29,13 @@ class Document(Base):
         DateTime(timezone=True),
         server_default=func.now()
     )
+
+class Receipt(Base):
+    __tablename__ = "purchase_receipts"
+
+    document_id = Column(Integer, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    merchant = Column(String, nullable=True)
+    receipt_date = Column(Date, nullable=True)
+    currency = Column(String(3), nullable=True)
+    total_amount = Column(Numeric(24, 6), nullable=True)
+    validation_status = Column(String, nullable=False)

@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
-from app.database.models import Document
+from app.database.models import Document, Receipt
+from app.services.receipt import PurchaseReceipt
 
 
 def create_document(db: Session, filename: str):
@@ -40,7 +41,17 @@ def update_document(
     document.pdf_type = ocr_result["pdf_type"]
     document.processing_method = ocr_result["method"]
     document.raw_text = ocr_result["text"]
-    document.structured_json = structured_data
+    if isinstance(structured_data, PurchaseReceipt):
+        receipt = structured_data
+        db.merge(Receipt(document_id=document.id, **receipt.model_dump(),
+                         validation_status=receipt.validation_status))
+        document.structured_json = {
+            "document_type": "purchase_receipt", **receipt.model_dump(mode="json"),
+            "validation_status": receipt.validation_status, "review_fields": receipt.review_fields,
+        }
+    else:
+        db.query(Receipt).filter_by(document_id=document.id).delete()
+        document.structured_json = structured_data
     document.status = "completed"
     document.error_message = None
 
