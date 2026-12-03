@@ -17,7 +17,9 @@ const Navbar = ({ onMenuToggle }) => {
 
   const current =
     pageTitles[location.pathname] ??
-    { title: 'Document Detail', sub: 'Extracted structured data' };
+    (location.pathname.startsWith('/batches')
+      ? { title: 'Receipt batches', sub: 'Upload and track receipts' }
+      : { title: 'Document Detail', sub: 'Extracted structured data' });
 
   return (
     <nav className="navbar">

@@ -56,3 +56,20 @@ class ProcessingJob(Base):
     attempts = Column(Integer, nullable=False, default=0)
     failures = Column(Integer, nullable=False, default=0)
     available_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class Batch(Base):
+    __tablename__ = "batches"
+
+    id = Column(Integer, primary_key=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class BatchDocument(Base):
+    __tablename__ = "batch_documents"
+
+    batch_id = Column(Integer, ForeignKey("batches.id", ondelete="CASCADE"), primary_key=True)
+    position = Column(Integer, primary_key=True)
+    filename = Column(String, nullable=False)
+    document_id = Column(Integer, ForeignKey("documents.id"), nullable=True, index=True)
+    upload_error = Column(String, nullable=True)

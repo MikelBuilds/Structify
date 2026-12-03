@@ -29,7 +29,7 @@ def enqueue(db, filename, content):
         return db.get(Document, existing)
     doc = create_document(db, filename, status="queued")
     db.add(ProcessingJob(document_id=doc.id, digest=digest, original_pdf=content, status="queued"))
-    db.commit()
+    db.flush()
     return doc
 
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Sidebar        from './components/Sidebar';
 import Navbar         from './components/Navbar';
+import Batches from './pages/Batches';
 import Dashboard      from './pages/Dashboard';
 import DocumentDetail from './pages/DocumentDetail';
 import History        from './pages/History';
@@ -35,6 +36,7 @@ const App = () => {
           {/* Page routes */}
           <Routes>
             <Route path="/"              element={<Dashboard />} />
+            <Route path="/batches/:id?" element={<Batches />} />
             <Route path="/history"       element={<History />} />
             <Route path="/documents/:id" element={<DocumentDetail />} />
           </Routes>

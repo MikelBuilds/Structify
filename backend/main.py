@@ -15,9 +15,10 @@ from app.crud.document_crud import (
 )
 from app.database.models import ProcessingJob
 from app.jobs import enqueue, worker_loop
+from app.batches import router as batch_router
+from app.uploads import read_pdf
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
 @asynccontextmanager
@@ -43,6 +44,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(batch_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.CORS_ORIGINS,
                    allow_credentials=True, allow_methods=["GET", "POST"], allow_headers=["*"])
 
@@ -58,15 +60,9 @@ def health(db: Session = Depends(get_db)):
 
 @app.post("/upload")
 def upload_pdf(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
-    if not filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are allowed.")
-    content = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Maximum file size is 20 MB.")
-    if not content.startswith(b"%PDF-"):
-        raise HTTPException(status_code=400, detail="File is not a valid PDF.")
+    filename, content = read_pdf(file)
     document = enqueue(db, filename, content)
+    db.commit()
     return {"message": "Document accepted", "task_id": document.id, "status": document.status}
 
 

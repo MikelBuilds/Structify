@@ -1,10 +1,13 @@
 """Opt-in PostgreSQL integration tests. All test tables live in a newly created private schema."""
+import csv
 import json
+import re
 import multiprocessing
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from threading import Event
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
@@ -19,7 +22,7 @@ import main
 from app import jobs
 from app.config import settings
 from app.database.connection import Base, database_url
-from app.database.models import Document, ProcessingJob, Receipt
+from app.database.models import Batch, BatchDocument, Document, ProcessingJob, Receipt
 from app.database.schema import mark_interrupted
 from app.services import gemini_service
 
@@ -169,3 +172,119 @@ class PostgreSQLJobs(TestCase):
             self.assertEqual((job.status, job.failures, doc.status), ("queued", 1, "queued"))
             self.assertIn("Saving results", doc.error_message)
             self.assertEqual(doc.structured_json, {})
+
+    def test_overlapping_batches_share_jobs_and_retry_one_slot(self):
+        root = FIXTURES / "reciepts"
+        names = [f"receipt_{n:03}_digital.pdf" for n in (1, 2, 3)]
+        pdfs = [next(root.rglob(name)).read_bytes() for name in names]
+        self.assertEqual(self.client.post("/batches", json={"filenames": names * 34}).status_code, 422)
+        for start in (0, 1):
+            response = self.client.post("/batches", json={"filenames": names[start:start + 2]})
+            self.assertEqual(response.status_code, 201)
+            batch_id = response.json()["id"]
+            for pos in range(2):
+                path = f"/batches/{batch_id}/files/{pos}"
+                name, pdf = names[start + pos], pdfs[start + pos]
+                if start == pos == 1:
+                    self.assertEqual(self.client.post(path, files={"file": (name, b"invalid")}).status_code, 400)
+                    progress = self.client.get(f"/batches/{batch_id}").json()
+                    self.assertEqual(progress["counts"], {"queued": 1, "upload_failed": 1})
+                self.assertEqual(self.client.post(path, files={"file": (name, pdf)}).status_code, 200)
+            self.assertEqual(self.client.post(path, files={"file": (name, pdf)}).status_code, 200)
+            self.assertEqual(self.client.get(f"/batches/{batch_id}").json()["counts"], {"queued": 2})
+        self.assertEqual(len(self.client.get("/batches").json()), 2)
+        with self.sessions() as db:
+            counts = [db.scalar(select(func.count()).select_from(t)) for t in (Batch, BatchDocument, Document, ProcessingJob)]
+            self.assertEqual(counts, [2, 4, 3, 3])
+        self.generate.assert_not_called()
+
+    def test_bulk_100(self):
+        root = FIXTURES / "reciepts" / "structify_100_test_receipts"
+        with (root / "expected_results.csv").open(encoding="utf-8-sig", newline="") as source:
+            manifest = list(csv.DictReader(source))
+        self.assertEqual(len(manifest), 100)
+        # Replace the second eligible receipt with the first. Keep all five missing-currency cases.
+        selections = [manifest[0], manifest[0], *manifest[2:]]
+        expected = {row["receipt_number"]: row for row in selections}
+        self.assertEqual(len(expected), 99)
+        response = self.client.post("/batches", json={"filenames": [r["filename"] for r in selections]})
+        self.assertEqual(response.status_code, 201)
+        batch = f"/batches/{response.json()['id']}"
+
+        def upload(position, invalid=False):
+            name = selections[position]["filename"]
+            payload = b"not a PDF" if invalid else (root / name).read_bytes()
+            result = self.client.post(f"{batch}/files/{position}", files={"file": (name, payload)})
+            self.assertEqual(result.status_code, 400 if invalid else 200, name)
+
+        bad_slot = 42
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(lambda pos: upload(pos, pos == bad_slot), range(100)))
+        progress = self.client.get(batch).json()
+        self.assertEqual(progress["counts"], {"queued": 99, "upload_failed": 1})
+        self.assertIsNone(progress["files"][bad_slot]["document_id"])
+        upload(bad_slot)
+        progress = self.client.get(batch).json()
+        self.assertEqual(progress["counts"], {"queued": 100})
+        ids = [item["document_id"] for item in progress["files"]]
+        self.assertEqual(ids[0], ids[1])
+        self.assertEqual(len(set(ids)), 99)
+
+        ctx = multiprocessing.get_context("spawn")
+        ready = ctx.Event()
+        worker = ctx.Process(target=interruptible_worker, args=(self.schema, ready))
+        worker.start()
+        try:
+            self.assertTrue(ready.wait(60), "Worker did not reach the model boundary")
+            with self.sessions() as db:
+                interrupted_id = db.scalars(select(ProcessingJob.document_id)
+                                            .where(ProcessingJob.status == "processing")).one()
+        finally:
+            worker.terminate()
+            worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertNotEqual(worker.exitcode, 0)
+
+        # Resume in the surviving process. The killed worker's lease expires naturally.
+        self.generate.side_effect = ClientError(429, {"error": {"code": 429, "details": [{"retryDelay": "120s"}]}})
+        self.assertTrue(jobs.run_one(self.sessions))
+        with self.sessions.begin() as db:
+            waiting = db.scalars(select(ProcessingJob).where(ProcessingJob.status == "waiting_for_quota")).one()
+            quota_id = waiting.document_id
+            self.assertEqual(waiting.failures, 0)
+            self.assertGreater((waiting.available_at - db.scalar(select(func.now()))).total_seconds(), 110)
+            # Advance only this job's due time after verifying the persisted backoff.
+            waiting.available_at = func.now()
+
+        def mock_receipt(*, contents, **kwargs):
+            match = re.search(r"\bTEST-\d{4}\b", contents)
+            if not match:
+                raise ValueError("OCR text is missing the synthetic receipt number")
+            row = expected[match.group()]
+            fields = {k: row[k] or None for k in ("merchant", "receipt_date", "currency", "total_amount")}
+            return SimpleNamespace(text=json.dumps({"document_type": "purchase_receipt", **fields}))
+
+        self.generate.side_effect = mock_receipt
+        for _ in range(99):
+            self.assertTrue(jobs.run_one(self.sessions), "Queue stopped before all receipts were processed")
+        self.assertEqual(self.generate.call_count, 100)  # one quota response and 99 successful responses
+
+        def assert_final_state():
+            progress = self.client.get(batch).json()
+            self.assertEqual(progress["counts"], {"completed": 100})
+            self.assertEqual(len(progress["files"]), 100)
+            for pos, (item, row) in enumerate(zip(progress["files"], selections)):
+                self.assertEqual((item["position"], item["document_id"], item["filename"], item["validation_status"]),
+                                 (pos, ids[pos], row["filename"], row["analytics_status"]))
+            with self.sessions() as db:
+                tables = (BatchDocument, Document, ProcessingJob, Receipt)
+                self.assertEqual([db.scalar(select(func.count()).select_from(t)) for t in tables], [100, 99, 99, 99])
+                for doc_id, attempts in db.execute(select(ProcessingJob.document_id, ProcessingJob.attempts)):
+                    self.assertEqual(attempts, 1 + (doc_id == interrupted_id) + (doc_id == quota_id))
+
+        assert_final_state()
+        replay = self.client.post(f"/jobs/{interrupted_id}/retry")
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.json(), {"task_id": interrupted_id, "status": "completed"})
+        self.assertFalse(jobs.run_one(self.sessions))
+        assert_final_state()

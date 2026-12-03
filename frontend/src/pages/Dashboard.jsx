@@ -86,6 +86,7 @@ const Dashboard = () => {
 
       {/* Upload Card */}
       <div style={{ marginBottom: 32 }}>
+        <button className="btn btn-ghost" style={{ marginBottom: 12 }} onClick={() => navigate('/batches')}>Receipt batches →</button>
         <UploadCard
           onUpload={handleUpload}
           uploadState={uploadState}
