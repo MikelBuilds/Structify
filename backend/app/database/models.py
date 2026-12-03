@@ -1,5 +1,6 @@
-from sqlalchemy import Column, Integer, ForeignKey, Date, Numeric, String, Text, DateTime
+from sqlalchemy import Column, Integer, ForeignKey, LargeBinary, Index, CheckConstraint, Date, Numeric, String, Text, DateTime
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import deferred
 from sqlalchemy.sql import func
 
 from app.database.connection import Base
@@ -39,3 +40,19 @@ class Receipt(Base):
     currency = Column(String(3), nullable=True)
     total_amount = Column(Numeric(24, 6), nullable=True)
     validation_status = Column(String, nullable=False)
+
+
+class ProcessingJob(Base):
+    __tablename__ = "processing_jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued','processing','completed','failed','waiting_for_quota')"),
+        Index("ix_processing_jobs_due", "status", "available_at"),
+    )
+
+    document_id = Column(Integer, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    digest = Column(String(64), nullable=False, unique=True)
+    original_pdf = deferred(Column(LargeBinary, nullable=False))
+    status = Column(String, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    failures = Column(Integer, nullable=False, default=0)
+    available_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

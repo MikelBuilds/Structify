@@ -20,7 +20,7 @@ def database_url(value):
 
 
 engine = create_engine(
-    database_url(settings.DATABASE_URL), pool_pre_ping=True,
+    database_url(settings.DATABASE_URL), pool_pre_ping=True, hide_parameters=True,
     pool_size=3, max_overflow=2, connect_args={"connect_timeout": 10},
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

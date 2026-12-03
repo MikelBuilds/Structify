@@ -4,20 +4,19 @@ from app.database.models import Document, Receipt
 from app.services.receipt import PurchaseReceipt
 
 
-def create_document(db: Session, filename: str):
+def create_document(db: Session, filename: str, status="processing"):
 
     document = Document(
         filename=filename,
         pdf_type="",
         processing_method="",
-        status="processing",
+        status=status,
         raw_text="",
         structured_json={}
     )
 
     db.add(document)
-    db.commit()
-    db.refresh(document)
+    db.flush()
 
     return document
 
@@ -55,7 +54,7 @@ def update_document(
     document.status = "completed"
     document.error_message = None
 
-    db.commit()
+    db.flush()
 
 
 def mark_failed(db: Session, document: Document, message: str):

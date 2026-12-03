@@ -3,7 +3,6 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 import os
 from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -46,15 +45,8 @@ class RouteTests(unittest.TestCase):
         # No lifespan here: schema startup is tested independently, without a live DB.
         self.client = TestClient(main.app)
         self.addCleanup(self.client.close)
-        self.paths = []
-        def worker(document_id, temporary):
-            self.paths.append(Path(temporary.name) / "original.pdf")
-            self.assertTrue(self.paths[-1].exists())
-            temporary.cleanup()
-        self.worker = self.stack.enter_context(patch.object(main, "process_document", side_effect=worker))
-        self.created = self.stack.enter_context(patch.object(main, "create_document", return_value=document()))
+        self.created = self.stack.enter_context(patch.object(main, "enqueue", return_value=document(status="queued")))
         self.get = self.stack.enter_context(patch.object(main, "get_document", return_value=document()))
-        self.failed = self.stack.enter_context(patch.object(main, "mark_failed"))
 
     def test_health_database_failure(self):
         self.assertEqual(self.client.get("/health").json(), {"status": "ok"})
@@ -68,30 +60,10 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(self.client.post("/upload", files={"file": (name, body)}).status_code, status)
         self.created.assert_not_called()
 
-    def test_duplicate_names_unique_temp_paths_and_cleanup(self):
-        for _ in range(2):
-            response = self.client.post("/upload", files={"file": ("../../same.pdf", b"%PDF-test")})
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()["task_id"], 1)
-        self.assertEqual(self.created.call_args.args[1], "same.pdf")
-        self.assertNotEqual(self.paths[0], self.paths[1])
-        self.assertTrue(all(not path.exists() for path in self.paths))
-        self.assertEqual(self.worker.call_count, 2)
-
-    def test_upload_validation_and_database_failure_clean_temp(self):
-        directories = []
-        real_temp = tempfile.TemporaryDirectory
-        def create_temp(**kwargs):
-            temp = real_temp(**kwargs)
-            directories.append(Path(temp.name))
-            return temp
-        with patch.object(main, "TemporaryDirectory", side_effect=create_temp):
-            self.assertEqual(self.client.post("/upload", files={"file": ("a.pdf", b"invalid")}).status_code, 400)
-            self.created.side_effect = RuntimeError("database offline")
-            with self.assertRaises(RuntimeError):
-                self.client.post("/upload", files={"file": ("a.pdf", b"%PDF-test")})
-        self.assertTrue(all(not path.exists() for path in directories))
-        self.worker.assert_not_called()
+    def test_upload_passes_validated_bytes_and_safe_filename_to_queue(self):
+        response = self.client.post("/upload", files={"file": ("../../same.pdf", b"%PDF-test")})
+        self.assertEqual(response.json()["status"], "queued")
+        self.created.assert_called_once_with(self.db, "same.pdf", b"%PDF-test")
 
     def test_results_and_history_contract(self):
         response = self.client.get("/results/1")
@@ -106,7 +78,7 @@ class RouteTests(unittest.TestCase):
     def test_original_pdf_endpoint_is_disabled(self):
         result = self.client.get("/pdf/1")
         self.assertEqual(result.status_code, 410)
-        self.assertIn("deleted after processing", result.json()["detail"])
+        self.assertIn("private", result.json()["detail"])
         self.get.assert_not_called()
 
     def test_cors_explicit_origin(self):
@@ -117,41 +89,6 @@ class RouteTests(unittest.TestCase):
 
 
 class ProcessingTests(unittest.TestCase):
-    def test_success_and_each_failure_clean_temporary_original(self):
-        for failure in (None, "ocr", "gemini", "save"):
-            with self.subTest(failure=failure), ExitStack() as stack:
-                temporary = tempfile.TemporaryDirectory(prefix="structify-test-")
-                stack.callback(temporary.cleanup)
-                path = Path(temporary.name) / "original.pdf"
-                path.write_bytes(b"%PDF-test")
-                stack.enter_context(patch.object(main, "SessionLocal"))
-                stack.enter_context(patch.object(main, "get_document", return_value=document()))
-                ocr = stack.enter_context(patch.object(main, "extract_text", return_value={"text": "test"}))
-                gemini = stack.enter_context(patch.object(main, "extract_invoice_data", return_value={"total": 10}))
-                saved = stack.enter_context(patch.object(main, "update_document"))
-                failed = stack.enter_context(patch.object(main, "mark_failed"))
-                for name, mocked in (("ocr", ocr), ("gemini", gemini), ("save", saved)):
-                    if failure == name:
-                        mocked.side_effect = ValueError("private provider response")
-                main.process_document(1, temporary)
-                self.assertFalse(path.exists())
-                self.assertFalse(path.parent.exists())
-                if failure:
-                    self.assertIn("failed", failed.call_args.args[2])
-                    self.assertNotIn("private provider", failed.call_args.args[2])
-                else:
-                    failed.assert_not_called()
-                    saved.assert_called_once()
-
-    def test_failure_to_persist_error_still_cleans_pdf(self):
-        with tempfile.TemporaryDirectory() as directory:
-            temporary = tempfile.TemporaryDirectory(dir=directory)
-            path = Path(temporary.name) / "original.pdf"
-            path.write_bytes(b"%PDF-test")
-            with patch.object(main, "extract_text", side_effect=RuntimeError()), patch.object(main, "SessionLocal", side_effect=RuntimeError()):
-                main.process_document(1, temporary)
-            self.assertFalse(path.exists())
-
     def test_gemini_sdk_parsing_and_rejections(self):
         with patch.object(gemini_service.genai, "Client") as factory:
             client = factory.return_value.__enter__.return_value
@@ -234,11 +171,19 @@ class DatabaseTests(unittest.TestCase):
         for name in ("error_message", "updated_at", "raw_text", "processing_method"):
             self.assertIn(name, ddl)
 
+    def test_api_can_run_without_embedded_worker(self):
+        async def start():
+            async with main.lifespan(main.app):
+                pass
+        with patch.object(main.settings, "EMBEDDED_WORKER", False), patch.object(main, "Thread") as thread, patch.object(main, "initialize_database"), patch.object(main, "mark_interrupted"), patch.object(main, "SessionLocal"):
+            asyncio.run(start())
+            thread.return_value.start.assert_not_called()
+
     def test_startup_checks_schema_and_marks_interrupted(self):
         async def start():
             async with main.lifespan(main.app):
                 pass
-        with patch.object(main, "initialize_database") as init, patch.object(main, "SessionLocal"), patch.object(main, "mark_interrupted") as interrupted, patch.object(main.engine, "dispose"):
+        with patch.object(main, "worker_loop"), patch.object(main, "initialize_database") as init, patch.object(main, "SessionLocal"), patch.object(main, "mark_interrupted") as interrupted, patch.object(main.engine, "dispose"):
             asyncio.run(start())
             init.assert_called_once()
             interrupted.assert_called_once()

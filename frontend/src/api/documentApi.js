@@ -70,4 +70,6 @@ export const getDocuments = async () => {
   return data;
 };
 
+export const retryJob = (id) => api.post(`/jobs/${id}/retry`);
+
 export default api;

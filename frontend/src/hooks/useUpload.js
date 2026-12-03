@@ -45,11 +45,11 @@ export const useUpload = () => {
     setUploadProgress(0);
     setUploadState('uploading');
     try {
-      const { task_id } = await uploadDocument(file, (pct) => {
+      const { task_id, status } = await uploadDocument(file, (pct) => {
         if (!controller.signal.aborted) setUploadProgress(pct);
       }, controller.signal);
       if (controller.signal.aborted) return;
-      setUploadState('processing');
+      setUploadState(status === 'queued' ? 'queued' : 'processing');
       pollRef.current = startResultPolling(
         signal => getResult(task_id, signal),
         data => {
@@ -63,6 +63,7 @@ export const useUpload = () => {
             setUploadState('failed');
             return false;
           }
+          setUploadState(data.status);
           return true;
         },
         err => {

@@ -37,17 +37,20 @@ export const useDocuments = () => {
     }
   }, []);
 
-  const selectDocument = useCallback(async (id) => {
-    setLoadingDoc(true);
+  const selectDocument = useCallback(async (id, signal, refresh = false) => {
+    if (!refresh) {
+      setLoadingDoc(true);
+      setSelectedDoc(null);
+    }
     setDocError(null);
-    setSelectedDoc(null);
     try {
-      const data = await getResult(id);
-      setSelectedDoc(data);
+      const data = await getResult(id, signal);
+      if (!signal?.aborted) setSelectedDoc(data);
+      return data.status;
     } catch (err) {
-      setDocError(err.message);
+      if (!signal?.aborted) setDocError(err.message);
     } finally {
-      setLoadingDoc(false);
+      if (!signal?.aborted) setLoadingDoc(false);
     }
   }, []);
 

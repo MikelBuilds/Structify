@@ -29,7 +29,7 @@
 
 The React dashboard supports uploads, processing status, document history, and a JSON viewer with copy and download actions. Extracted text, JSON, and document metadata are saved in **Neon PostgreSQL**.
 
-**Original PDFs are temporary:** the backend processes them under `/tmp` in Docker and deletes them after processing, including failed jobs. Saved documents display extracted results only; original-PDF previews are no longer available. No Cloudflare R2, object-storage account, or persistent disk is required.
+**Original PDFs** are retained privately in PostgreSQL. The API exposes job status and extracted results. A temporary working copy is used during OCR.
 
 ---
 
@@ -51,10 +51,10 @@ Try the [live Vercel app](https://structify-teal.vercel.app/). The recordings be
 -  **Non-blocking Processing** — returns a task ID after accepting the upload; extraction runs as a FastAPI background task
 -  **Dual Extraction Pipeline** — pdfplumber for digital PDFs → Tesseract OCR fallback for scanned documents
 -  **Gemini AI Structuring** — uses the supported `google-genai` SDK and parses the response as JSON; the prompt requests nulls for missing values and normalized dates
--  **Status Tracking** — documents cycle through `processing` → `completed` / `failed`
--  **Temporary PDFs** — unique temporary directories prevent filename collisions; originals and OCR images are cleaned up on success or failure
+-  **Status Tracking** — jobs are queued, processing, waiting for quota, completed, or failed
+-  **Private PDFs** — the original and the queue entry are committed together.
 -  **Bounded OCR Rendering** — scans are rendered one page at a time with bounded image dimensions
--  **Failure Recovery** — processing errors are saved; jobs interrupted by a backend restart are marked failed and can be reuploaded
+-  **Failure Recovery** — workers reclaim interrupted jobs after lease expiry.
 -  **Database Health Check** — `/health` checks database connectivity without calling Gemini
 
 ### Frontend
@@ -84,7 +84,7 @@ Try the [live Vercel app](https://structify-teal.vercel.app/). The recordings be
 ---
 
 ### Document Detail — Historical Screenshot
-> This older screenshot shows the previous preview layout. The current app displays JSON only and deletes original PDFs.
+> This older screenshot shows the previous preview layout. The current app displays JSON only and keeps originals private.
 
 ![Document Detail](frontend/src/assets/Screenshot%202026-07-06%20145514.png)
 
@@ -109,20 +109,20 @@ Try the [live Vercel app](https://structify-teal.vercel.app/). The recordings be
 ```mermaid
 flowchart LR
     UI[React / Vercel] --> API[FastAPI / Render]
-    API --> TMP[Temporary PDF / tmp]
-    TMP --> TEXT[pdfplumber or Tesseract OCR]
+    API --> QUEUE[PostgreSQL job and original PDF]
+    QUEUE --> TEXT[pdfplumber or Tesseract OCR]
     TEXT --> AI[Gemini]
     AI --> DB[(Neon PostgreSQL)]
     API <--> DB
 ```
 
-The backend saves extracted results and metadata, then removes temporary files. Run **one backend instance with one Uvicorn worker**: background tasks run in that process and are not a durable job queue.
+One background worker per API process claims due jobs in PostgreSQL. The default deployment runs one worker to bound OCR memory usage.
 
 ---
 
 ##  Database Schema
 
-Single table: **`documents`**. Startup applies additive schema updates. New installations do not use `storage_key`; an existing legacy column can remain unused for compatibility.
+Documents, processing jobs and validated purchase receipts use separate tables. Startup applies additive schema updates. New installations do not use `storage_key`; an existing legacy column can remain unused for compatibility.
 
 | Column | Type | Description |
 |---|---|---|
@@ -130,7 +130,7 @@ Single table: **`documents`**. Startup applies additive schema updates. New inst
 | `filename` | `VARCHAR` | Original filename |
 | `pdf_type` | `VARCHAR` | `"digital"` or `"scanned"` |
 | `processing_method` | `VARCHAR` | `"pdfplumber"` or `"tesseract"` |
-| `status` | `VARCHAR` | `"processing"` / `"completed"` / `"failed"` |
+| `status` | `VARCHAR` | Queued, processing, waiting for quota, completed or failed |
 | `raw_text` | `TEXT` | Full extracted text before AI |
 | `structured_json` | `JSONB` | Final AI-structured output |
 | `error_message` | `TEXT` | Processing failure details |
@@ -147,9 +147,10 @@ Base URL: `http://localhost:8000`
 |---|---|---|
 | `GET` | `/health` | Database readiness check: 200 when available, 503 otherwise |
 | `POST` | `/upload` | Upload a PDF file for processing |
+| `POST` | `/jobs/{document_id}/retry` | Requeue a failed job using its stored original |
 | `GET` | `/results/{document_id}` | Poll extraction status and get structured data |
 | `GET` | `/documents` | List all documents (newest first) |
-| `GET` | `/pdf/{document_id}` | Deprecated: returns 410; originals are deleted |
+| `GET` | `/pdf/{document_id}` | Returns 410. Originals remain private |
 
 Interactive API docs available at `http://localhost:8000/docs` (Swagger UI).
 
@@ -178,10 +179,7 @@ Interactive API docs available at `http://localhost:8000/docs` (Swagger UI).
 React/Vite → **Vercel Hobby**; FastAPI/Docker → **Render Free**;
 PostgreSQL → **Neon Free**; OCR → **Tesseract + Poppler**; AI → **Gemini**.
 
-Uploaded PDFs live only in `/tmp` in Docker. Background processing stores JSON,
-raw extracted text and metadata in Neon, then deletes the original PDF. No object
-storage or persistent disk is needed. The detail page displays retained results;
-original-PDF preview is disabled.
+PostgreSQL retains the original PDF bytes with each job. The container only needs temporary space for extraction.
 
 | Service | Configuration |
 |---|---|
@@ -328,7 +326,7 @@ structify/
 
 ##  How the AI Pipeline Works
 
-1. **Upload** — PDF is copied to a unique temporary directory and a DB record is created with `status="processing"`
+1. **Upload** — the API saves the original and queues the job in one transaction. Identical bytes reuse the same job.
 2. **Text Extraction** — `extraction_service.py` first attempts `pdfplumber` (fast, lossless for digital PDFs). If no text layer is found, it falls back to `Tesseract OCR` via `pdf2image`
 3. **AI Structuring** — The extracted raw text is sent to **Gemini 2.5 Flash** with a strict prompt:
    - Never hallucinate — missing fields return `null`
@@ -336,7 +334,7 @@ structify/
    - Dates must be `YYYY-MM-DD`; amounts must be numbers
    - Return only valid JSON
 4. **Storage** — Gemini's JSON response is parsed and stored in a `JSONB` column alongside the raw text, PDF type, and processing method
-5. **Cleanup** — Temporary originals and OCR page images are removed on success or failure; only extracted results and metadata persist.
+5. **Cleanup** — the worker removes temporary working files after extraction.
 6. **Retrieval** — Frontend polls `GET /results/{id}`, waiting 2 seconds after each response, until the job completes or fails.
 
 AI extraction can make mistakes; review results before using them in downstream workflows.

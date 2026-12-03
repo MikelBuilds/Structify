@@ -2,8 +2,7 @@
 
 Architecture: React/Vite on Vercel, FastAPI/Docker on Render Free, Neon PostgreSQL,
 Tesseract + Poppler OCR, and Gemini through `google-genai`. Uploaded PDFs are
-processed in `/tmp` and deleted; extracted JSON, raw text and metadata persist in
-Neon. Permanent PDF preview is intentionally unavailable.
+retained as private bytes in Neon together with durable jobs and extracted results. Permanent PDF preview is intentionally unavailable.
 
 Follow A–G in order. All URLs and credentials below are placeholders.
 
@@ -195,17 +194,34 @@ docker build -t structify-api:deployment-check ./backend
 
 ## Operating limits and compatibility
 
-Uploads use unique temporary directories, including for duplicate filenames.
-The background task owns its temporary original and cleans it in `finally` after
-success, OCR/Gemini failure or database failure. Invalid requests clean up before
-returning. OCR renders one bounded-size page at a time. Native local development
-uses the OS temporary directory; Docker uses `/tmp`.
+The API starts a worker automatically. To operate it in a separate terminal, set
+`STRUCTIFY_EMBEDDED_WORKER=false` for the API before starting Uvicorn. From the
+backend directory run `python -m app.jobs` with the same virtual environment and
+database settings. Stopping that command leaves the API available for uploads.
+Restarting it resumes due jobs.
+ Each accepted upload commits its private PDF bytes
+and a queued job in PostgreSQL. SHA-256 identifies byte-identical submissions across
+this single-user installation. Database storage grows with the originals.
 
-Run only one worker/instance. On restart, interrupted `processing` records become
-failed and must be uploaded again. Forced termination cannot execute cleanup;
-temporary files are disposable and never required after restart. An old nullable
-`storage_key` column, if present, remains unused rather than being dropped.
-Existing databases/JSON and local user files are not deleted by preparation.
+The worker claims due jobs using row locks and renews a 90-second lease every 30 seconds.
+After an interruption another worker can reclaim the job when the lease expires.
+OCR uses a temporary working copy. Receipt, result and job completion commit together.
+A crash after Gemini replies can repeat that API call on recovery.
+
+After three extraction failures the job becomes failed. POST `/jobs/{document_id}/retry`
+requeues it. A Gemini 429 waits for a persisted retry time with increasing backoff.
+A retry of a completed job returns its existing status. Older processing documents
+whose temporary PDFs disappeared before this upgrade must be uploaded again.
+
+Run the PostgreSQL integration tests from the backend in PowerShell:
+
+```powershell
+$env:STRUCTIFY_QUEUE_TEST_POSTGRES = '1'
+.\venv\Scripts\python.exe -m unittest discover -s tests -p test_postgres_jobs.py -v
+```
+
+The test uses `STRUCTIFY_TEST_DATABASE_URL` or the configured `DATABASE_URL`.
+It creates and removes randomly named test schemas and mocks Gemini.
 
 Render Free may sleep. API requests allow up to 120 seconds for a slow wake-up;
 network/timeout errors explain what to retry. Result polling waits two seconds

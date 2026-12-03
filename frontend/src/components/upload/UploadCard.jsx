@@ -8,7 +8,7 @@ const STAGES = [
   { key: 'completed',   label: 'Complete',    icon: '✓' },
 ];
 
-const stageIndex = { uploading: 0, processing: 1, completed: 2, failed: 2 };
+const stageIndex = { uploading: 0, processing: 1, queued: 1, waiting_for_quota: 1, completed: 2, failed: 2 };
 
 const ProgressStages = ({ uploadState }) => {
   const current = stageIndex[uploadState] ?? 0;
@@ -39,7 +39,7 @@ const ProgressStages = ({ uploadState }) => {
   );
 };
 
-const progressPercent = { idle: 0, uploading: 33, processing: 66, completed: 100, failed: 100 };
+const progressPercent = { idle: 0, uploading: 33, processing: 66, queued: 66, waiting_for_quota: 66, completed: 100, failed: 100 };
 
 // ── UploadCard ─────────────────────────────────────────────────
 
@@ -184,6 +184,8 @@ const UploadCard = ({
             {uploadState === 'uploading' && (
               <p className="text-sm text-muted">Uploading file to server…</p>
             )}
+            {uploadState === 'queued' && <p className="text-sm text-muted">Queued for processing.</p>}
+            {uploadState === 'waiting_for_quota' && <p className="text-sm text-muted">Waiting for Gemini quota. The worker will retry automatically.</p>}
             {uploadState === 'processing' && (
               <p className="text-sm text-muted animate-pulse">
                 AI is extracting structured data — this may take a moment…

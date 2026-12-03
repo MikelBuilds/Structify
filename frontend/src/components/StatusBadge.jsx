@@ -16,7 +16,7 @@ const StatusBadge = ({ status }) => {
     <span className={`status-badge status-badge--${status ?? 'processing'}`}>
       <span className="status-badge__dot" />
       {icons[status] ? `${icons[status]} ` : ''}
-      {status ?? 'unknown'}
+      {status === 'waiting_for_quota' ? 'waiting for quota' : status ?? 'unknown'}
     </span>
   );
 };

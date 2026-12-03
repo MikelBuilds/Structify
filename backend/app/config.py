@@ -10,6 +10,7 @@ class Settings:
     DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    EMBEDDED_WORKER = os.getenv("STRUCTIFY_EMBEDDED_WORKER", "true").strip().lower() == "true"
     TESSERACT_PATH = os.getenv("TESSERACT_PATH") or None
     POPPLER_PATH = os.getenv("POPPLER_PATH") or None
     CORS_ORIGINS = [origin.strip().rstrip("/") for origin in os.getenv(

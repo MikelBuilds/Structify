@@ -1,11 +1,12 @@
 
 from sqlalchemy import text, update
 from app.database.connection import Base, engine
-from app.database.models import Document
+from app.database.models import Document, ProcessingJob
 
 
 def initialize_database():
     with engine.begin() as connection:
+        connection.execute(text("SELECT pg_advisory_xact_lock(437210921)"))
         Base.metadata.create_all(bind=connection)
         # create_all does not add columns to an existing table.
         connection.execute(text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS error_message TEXT"))
@@ -16,7 +17,9 @@ def initialize_database():
 
 
 def mark_interrupted(db):
-    db.execute(update(Document).where(Document.status == "processing").values(
+    db.execute(update(Document).where(
+        Document.status == "processing", ~Document.id.in_(db.query(ProcessingJob.document_id))
+    ).values(
         status="failed", error_message="Processing interrupted by a server restart. Please upload again."
     ))
     db.commit()

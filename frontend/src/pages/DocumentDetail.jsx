@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useDocuments } from '../hooks/useDocuments';
+import { retryJob } from '../api/documentApi';
 import StatusBadge    from '../components/StatusBadge';
 import JSONViewer     from '../components/JSONViewer';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -17,10 +18,34 @@ const DocumentDetail = () => {
 
   const { selectedDoc, loadingDoc, docError, selectDocument } = useDocuments();
 
+  const [revision, setRevision] = useState(0);
+  const [retryError, setRetryError] = useState(null);
+
   useEffect(() => {
-    if (id) selectDocument(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+    const controller = new AbortController();
+    let timer;
+    const poll = async (refresh) => {
+      const status = await selectDocument(id, controller.signal, refresh);
+      if (!controller.signal.aborted && ['queued', 'processing', 'waiting_for_quota'].includes(status)) {
+        timer = setTimeout(() => poll(true), 2000);
+      }
+    };
+    poll(false);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [id, revision, selectDocument]);
+
+  const retry = async () => {
+    setRetryError(null);
+    try {
+      await retryJob(id);
+      setRevision((n) => n + 1);
+    } catch (err) {
+      setRetryError(err.message);
+    }
+  };
 
   const handleBack = () => navigate(-1);
 
@@ -114,11 +139,11 @@ const DocumentDetail = () => {
         </div>
       </div>
 
-      {/* Extracted results; original PDFs are temporary and not retained. */}
+      {/* Extracted results */}
       {doc.status === 'completed' && (
         <div className="animate-slide-up" style={{ animationDelay: '80ms' }}>
           <p className="text-sm text-muted" style={{ marginBottom: 16 }}>
-            Original PDFs are deleted after processing. Your extracted results are saved.
+            Your extracted results are saved.
           </p>
           {/* RIGHT — Extracted Data */}
           <div className="detail-split__data">
@@ -137,17 +162,18 @@ const DocumentDetail = () => {
         </div>
       )}
 
-      {doc.status === 'processing' && (
+      {['queued', 'processing', 'waiting_for_quota'].includes(doc.status) && (
         <div className="card" style={{ textAlign: 'center', padding: 48 }}>
-          <LoadingSpinner dots message="AI is still processing this document…" />
+          <LoadingSpinner dots message={doc.status === 'waiting_for_quota' ? 'Waiting for Gemini quota. Processing will resume automatically.' : 'Your document is in the processing queue.'} />
         </div>
       )}
 
       {doc.status === 'failed' && (
         <div className="card" style={{ textAlign: 'center', padding: 48 }}>
           <p className="text-sm" style={{ color: 'var(--status-failed-fg)' }}>
-            {doc.error_message || 'Extraction failed for this document.'}
+            {retryError || doc.error_message || 'Extraction failed for this document.'}
           </p>
+          {doc.can_retry && <button className="btn btn-primary" onClick={retry}>Retry processing</button>}
         </div>
       )}
     </main>
