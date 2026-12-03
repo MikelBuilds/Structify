@@ -15,6 +15,7 @@ from app.crud.document_crud import (
 )
 from app.database.models import ProcessingJob
 from app.jobs import enqueue, worker_loop
+from app.analytics import router as analytics_router
 from app.batches import router as batch_router
 from app.uploads import read_pdf
 
@@ -45,6 +46,7 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(batch_router)
+app.include_router(analytics_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.CORS_ORIGINS,
                    allow_credentials=True, allow_methods=["GET", "POST"], allow_headers=["*"])
 

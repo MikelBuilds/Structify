@@ -12,6 +12,7 @@ const Navbar = ({ onMenuToggle }) => {
 
   const pageTitles = {
     '/':        { title: 'Dashboard', sub: 'Upload & monitor documents' },
+    '/analytics': { title: 'Spending', sub: 'Receipt analytics' },
     '/history': { title: 'History',   sub: 'All processed documents' },
   };
 

@@ -5,6 +5,9 @@ import re
 import multiprocessing
 import os
 import time
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -288,3 +291,76 @@ class PostgreSQLJobs(TestCase):
         self.assertEqual(replay.json(), {"task_id": interrupted_id, "status": "completed"})
         self.assertFalse(jobs.run_one(self.sessions))
         assert_final_state()
+
+    def test_analytics_csv_spending(self):
+        root = FIXTURES / "reciepts" / "structify_100_test_receipts"
+        with (root / "expected_results.csv").open(encoding="utf-8-sig", newline="") as source:
+            manifest = list(csv.DictReader(source))
+        unique = [manifest[0], *manifest[2:]]
+        selections = [unique[0], *unique]
+        with self.sessions.begin() as db:
+            docs = {r["filename"]: Document(filename=r["filename"], pdf_type=r["type"],
+                    processing_method="fixture", status="completed", raw_text="", structured_json={})
+                    for r in unique}
+            batch = Batch()
+            db.add_all([batch, *docs.values()])
+            db.flush()
+            for r in unique:
+                db.add(Receipt(document_id=docs[r["filename"]].id, merchant=r["merchant"],
+                               receipt_date=date.fromisoformat(r["receipt_date"]), currency=r["currency"] or None,
+                               total_amount=Decimal(r["total_amount"]), validation_status=r["analytics_status"]))
+            for i, r in enumerate(selections):
+                db.add(BatchDocument(batch_id=batch.id, position=i, filename=r["filename"],
+                                     document_id=docs[r["filename"]].id))
+
+        def get(endpoint, **filters):
+            response = self.client.get("/analytics/" + endpoint, params=filters)
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
+        summary = get("spending")
+        self.assertEqual(summary["counts"], {"total": 99, "eligible": 94, "needs_review": 5})
+        totals, merchants = defaultdict(Decimal), defaultdict(Decimal)
+        for r in unique:
+            if r["analytics_status"] == "eligible":
+                totals[r["currency"]] += Decimal(r["total_amount"])
+                merchants[r["currency"], r["merchant"]] += Decimal(r["total_amount"])
+        self.assertEqual({r["currency"]: Decimal(r["amount"]) for r in summary["totals"]}, totals)
+        self.assertEqual([(r["currency"], r["month"], Decimal(r["amount"])) for r in summary["monthly"]],
+                         [(code, "2026-11", totals[code]) for code in sorted(totals)])
+        for code in totals:
+            expected = sorted([(m, a) for (c, m), a in merchants.items() if c == code], key=lambda x: (-x[1], x[0]))[:5]
+            self.assertEqual([(r["merchant"], Decimal(r["amount"])) for r in summary["merchants"]
+                              if r["currency"] == code], expected)
+
+        criteria = dict(start="2026-11-01", end="2026-11-01", currency="INR", merchant="Paper Street")
+        contributing = [r for r in unique if r["receipt_date"] == criteria["start"] and
+                        r["merchant"] == criteria["merchant"] and r["currency"] == criteria["currency"]]
+        filtered = get("spending", **criteria)
+        self.assertEqual(Decimal(filtered["totals"][0]["amount"]), sum(Decimal(r["total_amount"]) for r in contributing))
+        rows = get("receipts", **criteria, status="eligible", month="2026-11")["rows"]
+        self.assertCountEqual([r["filename"] for r in rows], [r["filename"] for r in contributing])
+        review = get("receipts", status="needs_review")["rows"]
+        self.assertCountEqual([r["filename"] for r in review], [r["filename"] for r in unique if not r["currency"]])
+        self.assertTrue(all(r["document_id"] and r["currency"] is None for r in review))
+        self.assertTrue(get("receipts", limit=25)["has_more"])
+        self.assertEqual(get("spending", start="2027-01-01")["totals"], [])
+        self.assertEqual(get("options")["currencies"], sorted(totals))
+        self.assertEqual(self.client.get("/analytics/spending?start=2026-12-01&end=2026-11-01").status_code, 422)
+        self.generate.assert_not_called()
+
+    def test_analytics_precision_and_months(self):
+        with self.sessions.begin() as db:
+            for day, amount in [(date(2026, 11, 30), "9007199254740993.000001"), (date(2026, 12, 1), "0.000002")]:
+                doc = Document(filename="precision.pdf", pdf_type="digital", processing_method="fixture",
+                               status="completed", raw_text="", structured_json={})
+                db.add(doc)
+                db.flush()
+                db.add(Receipt(document_id=doc.id, receipt_date=day, total_amount=Decimal(amount), merchant="Test",
+                               currency="USD", validation_status="eligible"))
+        data = self.client.get("/analytics/spending").json()
+        self.assertEqual(data["totals"], [{"currency": "USD", "amount": "9007199254740993.000003"}])
+        self.assertEqual([(r["month"], r["amount"]) for r in data["monthly"]],
+                         [("2026-11", "9007199254740993.000001"), ("2026-12", "0.000002")])
+        response = self.client.get("/analytics/receipts?status=eligible&currency=USD&month=2026-12")
+        self.assertEqual([r["amount"] for r in response.json()["rows"]], ["0.000002"])

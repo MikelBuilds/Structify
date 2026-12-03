@@ -1,0 +1,24 @@
+.spending { display: grid; gap: 20px; min-width: 0; }
+.spending h1 { font-size: clamp(1.5rem, 3vw, 2rem); }
+.spending h2, .spending h3 { font-size: 1rem; }
+.sp-filters, .sp-counts, .sp-breakdowns { display: grid; gap: 16px; }
+.sp-filters { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); align-items: end; padding: 18px; }
+.sp-filters label { display: grid; gap: 6px; color: var(--text-secondary); font-size: .85rem; }
+.sp-filters select, .sp-filters input { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary); color-scheme: dark; }
+.sp-counts { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
+.sp-count, .sp-currency, .sp-details, .sp-message { padding: 20px; }
+.sp-count { display: grid; text-align: left; gap: 6px; color: var(--text-secondary); cursor: pointer; }
+.sp-count strong, .sp-total strong { color: var(--text-primary); font-size: 1.75rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sp-total, .sp-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sp-total h2 { color: var(--text-secondary); margin-bottom: 6px; }
+.sp-breakdowns { grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr)); gap: 28px; margin-top: 22px; }
+.sp-month, .sp-merchant { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.sp-month:hover, .sp-merchant:hover, .sp-details a { color: var(--accent-cyan); }
+.sp-track { width: 100%; height: 6px; background: var(--bg-glass); border-radius: 4px; overflow: hidden; }
+.sp-track i { display: block; height: 100%; background: var(--accent-primary); }
+.sp-details { min-width: 0; scroll-margin-top: calc(var(--navbar-height) + 12px); }
+.sp-table-scroll { overflow-x: auto; }
+.sp-details table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.sp-details td, .sp-details th { border-bottom: 1px solid var(--border-subtle); padding: 10px 8px; text-align: left; white-space: nowrap; }
+.sp-details th { color: var(--text-secondary); }
+.sp-pager { margin-top: 12px; }
