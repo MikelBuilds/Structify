@@ -66,6 +66,59 @@ To use the full application, including RAG-based document retrieval and page-cit
 
 ---
 
+## Screenshots
+
+### Workspace overview
+
+The overview brings document status, upload actions and recent receipts together.
+
+![Structify in light mode with document counts, upload actions and recent documents](docs/screenshots/overview-light.png)
+
+<details>
+<summary>Workspace overview in dark mode</summary>
+
+![The same workspace overview with the dark theme enabled](docs/screenshots/overview-dark.png)
+
+</details>
+
+<details>
+<summary>Bulk upload · Processing a 100-file batch</summary>
+
+The progress bar tracks the whole batch. Each file has its own processing status, and completed receipts also show their validation result.
+
+![Batch of 100 selected files with 12 completed, one processing and 87 queued](docs/screenshots/batch-progress.png)
+
+</details>
+
+<details>
+<summary>Spending analytics · Monthly totals and top merchants</summary>
+
+The dashboard counts eligible receipts and receipts needing review. Financial totals use eligible receipts and are grouped by currency.
+
+![Spending dashboard with date and merchant filters, receipt counts, monthly INR spending and top merchants](docs/screenshots/spending.png)
+
+</details>
+
+<details>
+<summary>Receipt review · Missing currency</summary>
+
+Opening **Needs review** lists the affected receipts. Here, five receipts have an amount but no known currency, so they are excluded from spending totals.
+
+![Needs review table with five linked receipts marked Unknown currency](docs/screenshots/needs-review.png)
+
+</details>
+
+<details>
+<summary>Ask Structify · “How much did I spend last month?”</summary>
+
+Ask Structify resolves the question to a November date range and returns separate SQL totals for INR and USD, with links to matching receipts.
+
+![Chat answer for November 2026 with separate INR and USD totals and ten recent matching receipts](docs/screenshots/ask-spending.png)
+
+</details>
+
+---
+
 ##  Architecture
 
 ```mermaid
